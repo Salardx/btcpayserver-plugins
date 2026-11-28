@@ -13,11 +13,7 @@ namespace BTCPayServer.Plugins.Arc;
 /// </summary>
 public static class ArcChains
 {
-    internal static readonly string[] UsdcRateRules =
-    [
-        "USDC_USD = kraken(USDC_USD)",
-        "USDC_X = USDC_USD * USD_X",
-    ];
+    internal static readonly string[] UsdcRateRules = DefaultRateRules.ThroughBitcoin("USDC", "kraken(USDC_USD)");
 
     /// <summary>
     /// EURC is priced at par with the euro: none of BTCPay's rate sources quotes it. An invoice in euros is one EURC

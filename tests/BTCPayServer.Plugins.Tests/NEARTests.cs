@@ -68,7 +68,10 @@ public class NEARTests
         Assert.Equal(["https://rpc.example/near"], configured.JsonRpcUris);
 
         var broken = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["NEAR_USDT_CONTRACT"] = "not an account!" }).Build();
-        Assert.Throws<InvalidOperationException>(() => NEARChains.Definition(ChainName.Testnet, broken));
+        // A value that is no account id leaves USDT out and says so; NEAR and USDC go on.
+        var withoutUsdt = Assert.Single(NEARChains.Definition(ChainName.Testnet, broken).Chains);
+        Assert.Equal(["NEAR-NEAR", "USDC-NEAR"], withoutUsdt.PaymentMethods.Select(m => withoutUsdt.PaymentMethodId(m).ToString()));
+        Assert.StartsWith("NEAR_USDT_CONTRACT is not a NEAR Protocol contract address", Assert.Single(withoutUsdt.ConfigurationProblems));
     }
 
     [Theory]

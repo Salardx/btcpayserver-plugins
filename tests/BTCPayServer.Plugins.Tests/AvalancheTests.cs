@@ -69,7 +69,8 @@ public class AvalancheTests
     public void Avax_is_priced_through_its_dollar_rate()
     {
         Assert.Equal(8m, RateRuleCheck.Evaluate(AvalancheChains.AvaxRateRules, "AVAX_USD", ("coinbasepro", "AVAX_USD", 8m)));
-        Assert.Equal(7.2m, RateRuleCheck.Evaluate(AvalancheChains.AvaxRateRules, "AVAX_EUR", ("coinbasepro", "AVAX_USD", 8m), ("kraken", "USD_EUR", 0.9m)));
+        Assert.Equal(7.2m, RateRuleCheck.Evaluate(AvalancheChains.AvaxRateRules, "AVAX_EUR", ("coinbasepro", "AVAX_USD", 8m), ("kraken", "BTC_USD", 50_000m), ("kraken", "BTC_EUR", 45_000m)));
+        Assert.Equal(0.8991m, RateRuleCheck.EvaluateWith("kraken", AvalancheChains.UsdtRateRules, "USDT_EUR", ("kraken", "USDT_USD", 0.999m), ("kraken", "BTC_USD", 50_000m), ("kraken", "BTC_EUR", 45_000m)));
         Assert.Equal(0.999m, RateRuleCheck.Evaluate(AvalancheChains.UsdtRateRules, "USDT_USD", ("kraken", "USDT_USD", 0.999m)));
     }
 }

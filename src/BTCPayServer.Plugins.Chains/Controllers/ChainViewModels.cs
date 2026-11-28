@@ -21,6 +21,10 @@ public class EditChainPaymentMethodViewModel
     public string? NodeError { get; init; }
     public long? LatestBlockOnNode { get; init; }
     public long? LatestBlockScanned { get; init; }
+    /// <summary>Whether the currency has no decimals (NEO): an invoice then asks for a whole number, rounded up.</summary>
+    public bool WholeUnits { get; init; }
+    /// <summary>Why a token from <c>{CHAIN}_TOKENS</c> takes no invoices: its decimals differ from the chain's, or the chain has not confirmed them.</summary>
+    public string? TokenProblem { get; init; }
     public AddressViewModel[] Addresses { get; init; } = [];
 
     public class AddressViewModel

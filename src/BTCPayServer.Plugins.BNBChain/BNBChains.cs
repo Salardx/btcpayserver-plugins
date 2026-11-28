@@ -13,24 +13,16 @@ namespace BTCPayServer.Plugins.BNBChain;
 /// </summary>
 public static class BNBChains
 {
-    /// <summary>BNB trades on Binance against BTC; the dollar tokens are quoted on Kraken; everything else goes through BTC or USD.</summary>
+    /// <summary>BNB trades on Binance against BTC; the dollar tokens are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).</summary>
     internal static readonly string[] BnbRateRules =
     [
         "BNB_BTC = binance(BNB_BTC)",
         "BNB_X = BNB_BTC * BTC_X",
     ];
 
-    internal static readonly string[] UsdtRateRules =
-    [
-        "USDT_USD = kraken(USDT_USD)",
-        "USDT_X = USDT_USD * USD_X",
-    ];
+    internal static readonly string[] UsdtRateRules = DefaultRateRules.ThroughBitcoin("USDT", "kraken(USDT_USD)");
 
-    internal static readonly string[] UsdcRateRules =
-    [
-        "USDC_USD = kraken(USDC_USD)",
-        "USDC_X = USDC_USD * USD_X",
-    ];
+    internal static readonly string[] UsdcRateRules = DefaultRateRules.ThroughBitcoin("USDC", "kraken(USDC_USD)");
 
     /// <summary>Binance-Peg BSC-USD (USDT) and Binance-Peg USDC on BNB Smart Chain mainnet; both have 18 decimals, unlike their Ethereum originals.</summary>
     internal const string MainnetUsdt = "0x55d398326f99059ff775485246999027b3197955";

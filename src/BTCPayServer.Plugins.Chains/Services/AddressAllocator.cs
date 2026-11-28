@@ -10,10 +10,12 @@ namespace BTCPayServer.Plugins.Chains.Services;
 
 /// <summary>
 /// Hands each invoice one of the store's addresses. On most chains the address is reserved while the invoice can
-/// still be paid, so two open invoices never share one. On a chain that matches payments by reference (Solana) the
-/// invoice takes the store's address without reserving it and is found by its reference, so any number of open
-/// invoices share the address. Claims live in BTCPay's settings table, per payment method; allocation runs under
-/// one advisory lock per payment method.
+/// still be paid, so two open invoices never share one, in whatever currencies of the chain they are paid: a
+/// transfer in the wrong currency then finds no invoice instead of somebody else's. An invoice that takes several
+/// currencies of a chain shows the same address for each. On a chain that matches payments by reference (Solana)
+/// the invoice takes the store's address without reserving it and is found by its reference, so any number of open
+/// invoices share the address. Claims live in BTCPay's settings table, per payment method; reserving runs under
+/// one advisory lock per chain.
 /// </summary>
 public sealed class AddressAllocator(ApplicationDbContextFactory factory)
 {
@@ -45,13 +47,15 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
         foreach (var address in addresses)
             if (AddressRules.TryNormalize(chain, address, out var canonical, out var key) && candidates.All(c => c.Key != key))
                 candidates.Add((canonical, key));
+        var others = chain.PaymentMethods.Select(chain.PaymentMethodId).Where(other => other != pmi).ToArray();
 
         await using var strategyContext = factory.CreateContext();
         return await strategyContext.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
         {
             await using var context = factory.CreateContext();
             await using var transaction = await context.Database.BeginTransactionAsync();
-            var lockKey = $"Chains.Reservations.{pmi}";
+            // One lock for the chain, not for the currency: two invoices in different currencies must not take the same address at the same moment.
+            var lockKey = $"Chains.Reservations.{chain.Id}";
             await context.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({lockKey}, 0))");
 
             var invoiceKey = InvoiceKey(pmi, invoiceId);
@@ -67,11 +71,17 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
 
             var now = DateTimeOffset.UtcNow;
             await Sweep(context, pmi, now);
-            foreach (var (address, key) in candidates)
+            var elsewhere = await ClaimsInOtherCurrencies(context, others, candidates.Select(c => c.Key));
+            // The address this invoice already has in another currency of the chain comes first, so one invoice shows one address.
+            foreach (var (address, key) in candidates.OrderByDescending(c => elsewhere[c.Key].Any(held => held.InvoiceId == invoiceId)))
             {
                 var addressKey = AddressKey(pmi, key);
                 var existing = await context.Settings.AsNoTracking().SingleOrDefaultAsync(s => s.Id == addressKey);
                 if (existing is not null && await IsReserved(context, JsonConvert.DeserializeObject<Claim>(existing.Value)!, now))
+                    continue;
+                // ... nor is it free while another open invoice holds it in another currency. Asked address by address,
+                // so a large pool costs no more than the addresses in front of the first free one.
+                if (await AnyReserved(context, elsewhere[key].Where(held => held.InvoiceId != invoiceId), now))
                     continue;
                 var json = JsonConvert.SerializeObject(new Claim(storeId, invoiceId, address, key, createdAt, monitoringExpiration));
                 await context.Database.ExecuteSqlInterpolatedAsync($"""
@@ -150,13 +160,35 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
         return (given.Address, given.Reference!);
     }
 
-    /// <summary>The addresses of this store's pool that are reserved right now.</summary>
-    public async Task<HashSet<string>> GetUsedAddresses(ChainDefinition chain, PaymentMethodId pmi, IEnumerable<string> addresses)
+    /// <summary>The claims the chain's other currencies keep on these addresses, by address key, read in one query; no invoice is looked at yet.</summary>
+    static async Task<ILookup<string, Claim>> ClaimsInOtherCurrencies(ApplicationDbContext context, PaymentMethodId[] others, IEnumerable<string> keys)
+    {
+        var ids = keys.SelectMany(key => others.Select(other => AddressKey(other, key))).ToArray();
+        var claims = new List<Claim>();
+        if (ids.Length > 0)
+        {
+            foreach (var row in await context.Settings.AsNoTracking().Where(s => ids.Contains(s.Id)).ToArrayAsync())
+                claims.Add(JsonConvert.DeserializeObject<Claim>(row.Value)!);
+        }
+        return claims.ToLookup(claim => claim.Key, StringComparer.Ordinal);
+    }
+
+    static async Task<bool> AnyReserved(ApplicationDbContext context, IEnumerable<Claim> claims, DateTimeOffset now)
+    {
+        foreach (var claim in claims)
+            if (await IsReserved(context, claim, now))
+                return true;
+        return false;
+    }
+
+    /// <summary>The addresses of this store's pool that an open invoice holds right now, in any currency of the chain.</summary>
+    public async Task<HashSet<string>> GetUsedAddresses(ChainDefinition chain, IEnumerable<string> addresses)
     {
         var keys = new Dictionary<string, string>();
         foreach (var address in addresses)
             if (AddressRules.TryNormalize(chain, address, out var canonical, out var key))
-                keys[AddressKey(pmi, key)] = canonical;
+                foreach (var method in chain.PaymentMethods)
+                    keys[AddressKey(chain.PaymentMethodId(method), key)] = canonical;
         var used = new HashSet<string>(StringComparer.Ordinal);
         if (keys.Count == 0)
             return used;
@@ -164,11 +196,11 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
         var ids = keys.Keys.ToArray();
         var rows = await context.Settings.AsNoTracking().Where(s => ids.Contains(s.Id)).ToArrayAsync();
         var now = DateTimeOffset.UtcNow;
-        foreach (var row in rows)
+        // One open invoice is enough to call an address used: its other currencies are not asked about then.
+        foreach (var claims in rows.GroupBy(row => keys[row.Id], row => JsonConvert.DeserializeObject<Claim>(row.Value)!))
         {
-            var claim = JsonConvert.DeserializeObject<Claim>(row.Value)!;
-            if (await IsReserved(context, claim, now))
-                used.Add(claim.Address);
+            if (await AnyReserved(context, claims, now))
+                used.Add(claims.Key);
         }
         return used;
     }

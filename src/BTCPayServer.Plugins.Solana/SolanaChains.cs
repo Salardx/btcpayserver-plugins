@@ -15,25 +15,13 @@ public static class SolanaChains
 {
     /// <summary>
     /// SOL is quoted in USD on Coinbase, which answers from anywhere (Binance refuses US addresses, and BTCPay's Kraken
-    /// source reads a fixed list of pairs without SOL); the dollar tokens are quoted on Kraken; everything else goes through USD.
+    /// source reads a fixed list of pairs without SOL); the dollar tokens are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).
     /// </summary>
-    internal static readonly string[] SolRateRules =
-    [
-        "SOL_USD = coinbasepro(SOL_USD)",
-        "SOL_X = SOL_USD * USD_X",
-    ];
+    internal static readonly string[] SolRateRules = DefaultRateRules.ThroughBitcoin("SOL", "coinbasepro(SOL_USD)");
 
-    internal static readonly string[] UsdcRateRules =
-    [
-        "USDC_USD = kraken(USDC_USD)",
-        "USDC_X = USDC_USD * USD_X",
-    ];
+    internal static readonly string[] UsdcRateRules = DefaultRateRules.ThroughBitcoin("USDC", "kraken(USDC_USD)");
 
-    internal static readonly string[] UsdtRateRules =
-    [
-        "USDT_USD = kraken(USDT_USD)",
-        "USDT_X = USDT_USD * USD_X",
-    ];
+    internal static readonly string[] UsdtRateRules = DefaultRateRules.ThroughBitcoin("USDT", "kraken(USDT_USD)");
 
     /// <summary>USDC issued by Circle on Solana (6 decimals): the mint on mainnet and Circle's mint on devnet.</summary>
     internal const string MainnetUsdc = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";

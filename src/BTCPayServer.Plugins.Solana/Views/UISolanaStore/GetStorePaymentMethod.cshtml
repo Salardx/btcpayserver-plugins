@@ -31,6 +31,10 @@
                 Payments go straight to these Solana wallets, which only you control. With the address-only link each open invoice reserves one address until it is paid or expires, so list several.
             </p>
         }
+        @if (Model.TokenProblem is not null)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">@Model.TokenProblem</div>
+        }
         <form method="post"
               asp-route-storeId="@Context.GetRouteValue("storeId")"
               asp-route-paymentMethodId="@Context.GetRouteValue("paymentMethodId")"

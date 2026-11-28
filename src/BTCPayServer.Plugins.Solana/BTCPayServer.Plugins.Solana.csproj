@@ -12,7 +12,7 @@
     <RootNamespace>BTCPayServer.Plugins.Solana</RootNamespace>
     <Product>Solana Payment Watcher</Product>
     <Description>Accept SOL, USDC and USDT on Solana straight to your own wallet, with Solana Pay. Watch-only: no node, no keys, no custody. Customers pay by scanning the code, or from a browser wallet on the plugin's pay page.</Description>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>Salardx</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <AddRazorSupportForMvc>true</AddRazorSupportForMvc>

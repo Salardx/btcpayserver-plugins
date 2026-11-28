@@ -63,9 +63,9 @@ public class FlareTests
     public void Every_method_is_priced_by_the_ftso_and_fxrp_takes_the_xrp_feed()
     {
         Assert.Equal(0.0049m, RateRuleCheck.Evaluate(FlareChains.FlrRateRules, "FLR_USD", ("flareftso", "FLR_USD", 0.0049m)));
-        Assert.Equal(0.00441m, RateRuleCheck.Evaluate(FlareChains.FlrRateRules, "FLR_EUR", ("flareftso", "FLR_USD", 0.0049m), ("kraken", "USD_EUR", 0.9m)));
+        Assert.Equal(0.00441m, RateRuleCheck.Evaluate(FlareChains.FlrRateRules, "FLR_EUR", ("flareftso", "FLR_USD", 0.0049m), ("flareftso", "BTC_USD", 50_000m), ("kraken", "BTC_EUR", 45_000m)));
         Assert.Equal(0.99m, RateRuleCheck.Evaluate(FlareChains.FxrpRateRules, "FXRP_USD", ("flareftso", "XRP_USD", 0.99m)));
-        Assert.Equal(0.891m, RateRuleCheck.Evaluate(FlareChains.FxrpRateRules, "FXRP_EUR", ("flareftso", "XRP_USD", 0.99m), ("kraken", "USD_EUR", 0.9m)));
+        Assert.Equal(0.891m, RateRuleCheck.Evaluate(FlareChains.FxrpRateRules, "FXRP_EUR", ("flareftso", "XRP_USD", 0.99m), ("flareftso", "BTC_USD", 50_000m), ("kraken", "BTC_EUR", 45_000m)));
         Assert.Equal(0.9989m, RateRuleCheck.Evaluate(FlareChains.Usdt0RateRules, "USDT0_USD", ("flareftso", "USDT_USD", 0.9989m)));
     }
 

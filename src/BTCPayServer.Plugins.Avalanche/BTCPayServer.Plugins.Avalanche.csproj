@@ -12,7 +12,7 @@
     <RootNamespace>BTCPayServer.Plugins.Avalanche</RootNamespace>
     <Product>Avalanche Payment Watcher</Product>
     <Description>Accept AVAX, USDC and USDT on the Avalanche C-Chain straight to your own wallet. Watch-only: no node, no keys, no custody.</Description>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>Salardx</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <AddRazorSupportForMvc>true</AddRazorSupportForMvc>

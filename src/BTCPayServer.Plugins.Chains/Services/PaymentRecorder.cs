@@ -13,7 +13,8 @@ namespace BTCPayServer.Plugins.Chains.Services;
 /// <summary>
 /// Turns a transfer the listener saw into a BTCPay payment. The token names the payment method; the invoice is the
 /// one holding the address at the block's time, or on a chain that matches by reference the one the reference names. The listener only hands over final blocks, so a payment is settled
-/// the moment it is recorded: there is no confirmation count to grow and no reorganisation to undo.
+/// the moment it is recorded: there is no confirmation count to grow and no reorganisation to undo. The amount is
+/// counted with the decimals the caller confirms for the token, asked only once the transfer has found its invoice.
 /// </summary>
 public sealed class PaymentRecorder(
     AddressAllocator allocator,
@@ -23,7 +24,7 @@ public sealed class PaymentRecorder(
     EventAggregator events,
     ILogger<PaymentRecorder> logger)
 {
-    public async Task RecordAsync(ChainDefinition chain, TokenTransfer transfer, CancellationToken cancellationToken)
+    public async Task RecordAsync(ChainDefinition chain, TokenTransfer transfer, Func<PaymentMethodDefinition, Task<int?>> decimalsFor)
     {
         var method = chain.FindByToken(transfer.TokenHash);
         if (method is null)
@@ -44,6 +45,9 @@ public sealed class PaymentRecorder(
         var id = PaymentId(pmi, transfer);
         if (invoice.GetPayments(false).Any(p => p.Id == id))
             return;
+        // Null means the token's decimals could not be confirmed and the caller has given this payment up, in the log.
+        if (await decimalsFor(method) is not { } decimals)
+            return;
 
         var details = new ChainPaymentData
         {
@@ -58,7 +62,7 @@ public sealed class PaymentRecorder(
         {
             Id = id,
             InvoiceDataId = invoice.Id,
-            Amount = ToDecimal(transfer.Amount, method.Decimals),
+            Amount = ToDecimal(transfer.Amount, decimals),
             Currency = method.Currency,
             Created = when,
             Status = PaymentStatus.Settled,

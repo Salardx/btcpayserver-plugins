@@ -23,6 +23,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using NeoPaymentWatcher.Services;
 using Newtonsoft.Json.Linq;
 using Npgsql;
 
@@ -30,9 +31,11 @@ namespace BTCPayServer.Plugins.Tests.Host;
 
 /// <summary>
 /// Runs BTCPay Server in-process with all eight plugins loaded, a fresh PostgreSQL database and fake nodes, and takes
-/// invoices from creation to settlement on Neo N3, Neo X, BNB Smart Chain (native BNB and a BEP-20 token), NEAR (NEAR
+/// invoices from creation to settlement on Neo N3 (GAS, NEO in whole units, and NEP-17 tokens named in NEO_TOKENS),
+/// Neo X (GAS, and an ERC-20 token named in NEOX_TOKENS), BNB Smart Chain (native BNB and a BEP-20 token), NEAR (NEAR
 /// and USDC), Arc (USDC, the chain's coin), Avalanche (USDC), Flare (FLR priced by the FTSO), IoTeX (IOTX) and Solana (SOL and
 /// USDC, by Solana Pay reference and by reserved address; its pay page hands out the unsigned transfer a browser wallet signs).
+/// It also opens the Neo plugin's store and server pages as a signed-in administrator, so a page that fails to render fails the test.
 /// Needs <c>NEO_TEST_POSTGRES</c> (a connection string whose user may create databases); without it the test is skipped.
 /// </summary>
 public class HostTests
@@ -43,6 +46,12 @@ public class HostTests
     static readonly string[] BscPool = ["0x2222222222222222222222222222222222222222", "0x3333333333333333333333333333333333333333"];
     const string EvmPayer = "0x62b6e27213824c6a2b983c018377d9bd0fdc5e17";
     const string Usdt = "0x55d398326f99059ff775485246999027b3197955";
+    /// <summary>Tokens the operator of this server names in NEO_TOKENS: two dollar tokens with the decimals their contracts have, one token with too few.</summary>
+    const string NeoToken = "0xf0151f528127558851b39c2cd8aa47da7418ab28";
+    const string NeoSecondToken = "0x3333333333333333333333333333333333333333";
+    const string NeoTokenWithWrongDecimals = "0x1005d400bcc2a56b7352f09e273be3f9933a5fb1";
+    /// <summary>A dollar token on Neo X, named in NEOX_TOKENS and priced at one dollar.</summary>
+    const string NeoXDollar = "0xcccccccccccccccccccccccccccccccccccccccc";
     static readonly string[] NearPool = ["shop.testnet", "pay2.shop.testnet"];
     const string NearPayer = "alice.testnet";
     static readonly BigInteger OneNear = BigInteger.Pow(10, 24);
@@ -65,8 +74,15 @@ public class HostTests
             Assert.Skip("Set NEO_TEST_POSTGRES to a PostgreSQL connection string to run the host test.");
 
         await using var neo = new FakeNeoNode();
+        neo.AddToken(NeoToken, "TKN", 8);
+        neo.AddToken(NeoSecondToken, "TK2", 8);
+        neo.AddToken(NeoTokenWithWrongDecimals, "SHORT", 8);
         await using var neox = new FakeEvmNode(chainId: 12227332);
+        // The dollar token answers for its symbol and its 6 decimals, which the plugin reads before the first invoice.
+        neox.Call = (to, data) => to == NeoXDollar ? Erc20Answer(data, "XUSD", 6) : null;
         await using var bsc = new FakeEvmNode(chainId: 97);
+        // BSC_USDT_CONTRACT names a contract of the operator's choosing, so its decimals are read too: 18, as the plugin counts USDT there.
+        bsc.Call = (to, data) => to == Usdt ? Erc20Answer(data, "USDT", 18) : null;
         await using var near = new FakeNearNode();
         foreach (var account in NearPool)
             near.Fund(account, OneNear);
@@ -131,6 +147,10 @@ public class HostTests
                 typeof(IoTeXPlugin).Assembly.Location),
             ["NEO_JSONRPC_URI"] = neo.Url,
             ["NEOX_JSONRPC_URI"] = neox.Url,
+            // Two dollar tokens, one token whose decimals are set wrong, and an entry that is no token at all: the last
+            // two must cost nothing but themselves.
+            ["NEO_TOKENS"] = $"TKN:{NeoToken}:8:USD,TK2:{NeoSecondToken}:8:USD,SHORT:{NeoTokenWithWrongDecimals}:6,not-a-token",
+            ["NEOX_TOKENS"] = $"XUSD:{NeoXDollar}:6:USD",
             ["BSC_JSONRPC_URI"] = bsc.Url,
             ["BSC_USDT_CONTRACT"] = Usdt,
             ["NEAR_JSONRPC_URI"] = near.Url,
@@ -161,10 +181,11 @@ public class HostTests
             var handlers = host.Services.GetRequiredService<PaymentMethodHandlerDictionary>();
             foreach (var pmi in new[]
                      {
-                         "GAS-NEO", "GAS-NEOX", "BNB-BSC", "USDT-BSC", "NEAR-NEAR", "USDC-NEAR", "USDC-ARC", "EURC-ARC", "AVAX-AVAXC", "USDC-AVAXC",
-                         "FLR-FLARE", "FXRP-FLARE", "IOTX-IOTEX", "SOL-SOLANA", "USDC-SOLANA",
+                         "GAS-NEO", "NEO-NEO", "TKN-NEO", "TK2-NEO", "SHORT-NEO", "GAS-NEOX", "XUSD-NEOX", "BNB-BSC", "USDT-BSC", "NEAR-NEAR", "USDC-NEAR",
+                         "USDC-ARC", "EURC-ARC", "AVAX-AVAXC", "USDC-AVAXC", "FLR-FLARE", "FXRP-FLARE", "IOTX-IOTEX", "SOL-SOLANA", "USDC-SOLANA",
                      })
                 Assert.True(handlers.TryGetValue(new PaymentMethodId(pmi), out _), $"{pmi} handler not registered");
+            Assert.False(handlers.TryGetValue(new PaymentMethodId("BNEO-NEO"), out _), "BNEO-NEO has no testnet contract and must not be offered");
             Assert.False(handlers.TryGetValue(new PaymentMethodId("USDC-BSC"), out _), "USDC-BSC has no testnet contract and must not be offered");
             Assert.False(handlers.TryGetValue(new PaymentMethodId("USDT-NEAR"), out _), "USDT-NEAR has no testnet contract and must not be offered");
             foreach (var pmi in new[] { "USDT-AVAXC", "USDT0-FLARE", "USDT-IOTEX", "USDT-SOLANA" })
@@ -183,6 +204,19 @@ public class HostTests
                 new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoPool) } });
             await api.UpdateStorePaymentMethod(store.Id, "GAS-NEOX",
                 new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoXPool) } });
+            // NEO and the configured tokens take the same addresses: each payment method keeps its own reservations.
+            await api.UpdateStorePaymentMethod(store.Id, "NEO-NEO",
+                new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoPool) } });
+            await api.UpdateStorePaymentMethod(store.Id, "TKN-NEO",
+                new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoPool) } });
+            await api.UpdateStorePaymentMethod(store.Id, "TK2-NEO",
+                new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoPool) } });
+            await api.UpdateStorePaymentMethod(store.Id, "XUSD-NEOX",
+                new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoXPool) } });
+            // The setting gives SHORT 6 decimals and its contract has 8: every payment would be read a hundred times too
+            // large, so the token takes no addresses.
+            await Assert.ThrowsAsync<GreenfieldValidationException>(() => api.UpdateStorePaymentMethod(store.Id, "SHORT-NEO",
+                new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoPool) } }));
             await api.UpdateStorePaymentMethod(store.Id, "BNB-BSC",
                 new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(BscPool) } });
             await api.UpdateStorePaymentMethod(store.Id, "USDT-BSC",
@@ -281,6 +315,9 @@ public class HostTests
             Assert.NotEqual(prompt.Destination, secondPrompt.Destination);
             Assert.StartsWith($"neo:{prompt.Destination}?asset=gas&amount=1.5", prompt.PaymentLink);
             await Assert.ThrowsAsync<GreenfieldAPIException>(() => CreateInvoice(api, store.Id, "GAS-NEO", "GAS", 1.5m));   // the pool is exhausted
+            // ... for every currency of the chain: an address serves one open invoice at a time, whatever the invoice is
+            // paid in, so a transfer in the wrong currency can never land on somebody else's invoice.
+            await Assert.ThrowsAsync<GreenfieldAPIException>(() => CreateInvoice(api, store.Id, "NEO-NEO", "NEO", 3m));
 
             var checkout = await http.GetAsync(invoice.CheckoutLink);
             checkout.EnsureSuccessStatusCode();
@@ -296,6 +333,55 @@ public class HostTests
             Assert.Equal(InvoiceStatus.New, (await api.GetInvoice(second.Id)).Status);
             invoiceId = invoice.Id;
 
+            // NEO cannot be divided: the invoice asks for whole NEO, the link says so, and the transfer is the integer 3.
+            var wholeInvoice = await CreateInvoice(api, store.Id, "NEO-NEO", "NEO", 3m);
+            var wholePrompt = Assert.Single(await api.GetInvoicePaymentMethods(wholeInvoice.Id));
+            // It takes the address the settled GAS invoice gave back; the other one is still held by the open GAS invoice.
+            Assert.Equal(prompt.Destination, wholePrompt.Destination);
+            Assert.Equal(3m, wholePrompt.Due);
+            Assert.Equal($"neo:{wholePrompt.Destination}?asset=neo&amount=3", wholePrompt.PaymentLink);
+            neo.AddBlock(out var wholeTx, Payer, wholePrompt.Destination, 3, contract: TokenRegistry.NeoHash);
+            await Eventually(async () => (await api.GetInvoice(wholeInvoice.Id)).Status == InvoiceStatus.Settled, "the NEO invoice did not settle");
+            var wholePayment = Assert.Single((await api.GetInvoicePaymentMethods(wholeInvoice.Id)).Single().Payments);
+            Assert.Equal(3m, wholePayment.Value);
+            Assert.StartsWith(wholeTx!, wholePayment.Id);
+
+            // A NEP-17 token from NEO_TOKENS: the link names it by its script hash without "0x", as NEP-9 has it.
+            var tokenInvoice = await CreateInvoice(api, store.Id, "TKN-NEO", "TKN", 12.5m);
+            var tokenPrompt = Assert.Single(await api.GetInvoicePaymentMethods(tokenInvoice.Id));
+            Assert.Contains(tokenPrompt.Destination, NeoPool);
+            Assert.Equal($"neo:{tokenPrompt.Destination}?asset={NeoToken[2..]}&amount=12.5", tokenPrompt.PaymentLink);
+            neo.AddBlock(out var tokenTx, Payer, tokenPrompt.Destination, 1_250_000_000, contract: NeoToken);
+            await Eventually(async () => (await api.GetInvoice(tokenInvoice.Id)).Status == InvoiceStatus.Settled, "the NEP-17 token invoice did not settle");
+            var tokenPayment = Assert.Single((await api.GetInvoicePaymentMethods(tokenInvoice.Id)).Single().Payments);
+            Assert.Equal(12.5m, tokenPayment.Value);
+            Assert.StartsWith(tokenTx!, tokenPayment.Id);
+
+            // One invoice in two currencies of the chain: both are dollar tokens, so an invoice in dollars asks for the
+            // same amount of either, at one address for both, and is settled by a payment in the second.
+            var twoWays = await api.CreateInvoice(store.Id, new CreateInvoiceRequest
+            {
+                Currency = "USD",
+                Amount = 5m,
+                Checkout = new InvoiceDataBase.CheckoutOptions
+                {
+                    PaymentMethods = ["TKN-NEO", "TK2-NEO"],
+                    LazyPaymentMethods = false,
+                    SpeedPolicy = SpeedPolicy.HighSpeed,
+                    Expiration = TimeSpan.FromHours(1),
+                },
+            });
+            var twoPrompts = await api.GetInvoicePaymentMethods(twoWays.Id);
+            Assert.Equal(["TK2-NEO", "TKN-NEO"], twoPrompts.Select(p => p.PaymentMethodId).Order());
+            Assert.All(twoPrompts, p => Assert.Equal(5m, p.Due));
+            var sharedAddress = Assert.Single(twoPrompts.Select(p => p.Destination).Distinct());
+            Assert.Equal(prompt.Destination, sharedAddress);
+            neo.AddBlock(out var twoWaysTx, Payer, sharedAddress, 500_000_000, contract: NeoSecondToken);
+            await Eventually(async () => (await api.GetInvoice(twoWays.Id)).Status == InvoiceStatus.Settled, "the invoice in two currencies did not settle");
+            var paidIn = Assert.Single(await api.GetInvoicePaymentMethods(twoWays.Id), p => p.Payments.Count > 0);
+            Assert.Equal("TK2-NEO", paidIn.PaymentMethodId);
+            Assert.StartsWith(twoWaysTx!, Assert.Single(paidIn.Payments).Id);
+
             // Neo X: a native transfer of exactly the due amount, read from the block and its receipt.
             var neoxInvoice = await CreateInvoice(api, store.Id, "GAS-NEOX", "GAS", 1.5m);
             var neoxPrompt = Assert.Single(await api.GetInvoicePaymentMethods(neoxInvoice.Id));
@@ -307,6 +393,17 @@ public class HostTests
             Assert.Equal(1.5m, neoxPayment.Value);
             Assert.StartsWith(neoxTx!, neoxPayment.Id);
             neoxInvoiceId = neoxInvoice.Id;
+
+            // ... and an ERC-20 token from NEOX_TOKENS, with 6 decimals: a Transfer log of its contract.
+            var dollarInvoice = await CreateInvoice(api, store.Id, "XUSD-NEOX", "XUSD", 25m);
+            var dollarPrompt = Assert.Single(await api.GetInvoicePaymentMethods(dollarInvoice.Id));
+            Assert.Contains(dollarPrompt.Destination, NeoXPool.Select(a => a.ToLowerInvariant()));
+            Assert.Equal($"ethereum:{NeoXDollar}@12227332/transfer?address={dollarPrompt.Destination}&uint256=25000000", dollarPrompt.PaymentLink);
+            neox.AddTokenTransfer(out var dollarTx, NeoXDollar, EvmPayer, dollarPrompt.Destination, 25_000_000);
+            await Eventually(async () => (await api.GetInvoice(dollarInvoice.Id)).Status == InvoiceStatus.Settled, "the Neo X token invoice did not settle");
+            var dollarPayment = Assert.Single((await api.GetInvoicePaymentMethods(dollarInvoice.Id)).Single().Payments);
+            Assert.Equal(25m, dollarPayment.Value);
+            Assert.StartsWith(dollarTx, dollarPayment.Id);
 
             // BNB Smart Chain: a BEP-20 transfer is a Transfer log of the token contract, recorded once six more blocks exist.
             var usdtInvoice = await CreateInvoice(api, store.Id, "USDT-BSC", "USDT", 10m);
@@ -584,6 +681,56 @@ public class HostTests
                 Assert.True(open >= 20, $"only {open} claims carry the end of their payment window");
             }
 
+            // The pages as an administrator sees them in a browser, signed in through the login form like the demo
+            // recorder: each must render, with what the plugin has to say on it.
+            using (var browser = new HttpClient(new HttpClientHandler { CookieContainer = new System.Net.CookieContainer(), AllowAutoRedirect = false }) { BaseAddress = new Uri(address) })
+            {
+                var loginForm = await browser.GetStringAsync("/login");
+                var antiforgery = System.Text.RegularExpressions.Regex.Match(loginForm, "name=\"__RequestVerificationToken\"[^>]*\\svalue=\"([^\"]+)\"").Groups[1].Value;
+                Assert.True(antiforgery.Length > 0, "the login form carries no antiforgery token");
+                var signedIn = await browser.PostAsync("/login", new FormUrlEncodedContent(new Dictionary<string, string>
+                {
+                    ["Email"] = email,
+                    ["Password"] = password,
+                    ["Method"] = "Password",
+                    ["RememberMe"] = "false",
+                    ["__RequestVerificationToken"] = antiforgery,
+                }));
+                Assert.Equal(System.Net.HttpStatusCode.Redirect, signedIn.StatusCode);
+
+                async Task<string> Page(string path)
+                {
+                    var response = await browser.GetAsync(path);
+                    var html = await response.Content.ReadAsStringAsync();
+                    Assert.True(response.StatusCode == System.Net.HttpStatusCode.OK, $"{path} answered {(int)response.StatusCode} {response.Headers.Location}: {html[..Math.Min(html.Length, 800)]}");
+                    return html;
+                }
+
+                // The store page of NEO says that NEO is counted whole; the one of GAS does not.
+                Assert.Contains("NEO cannot be divided", await Page($"/stores/{store.Id}/neo/NEO-NEO"));
+                Assert.DoesNotContain("cannot be divided", await Page($"/stores/{store.Id}/neo/GAS-NEO"));
+                // The store page of the token with the wrong decimals says why it takes no invoices.
+                Assert.Contains("it is counted with 6 decimals", await Page($"/stores/{store.Id}/neo/SHORT-NEO"));
+                // The server page lists what is in force and where it came from, and names the entry that was left out.
+                var neoServerPage = await Page("/server/neo/NEO");
+                Assert.Contains("NEO_TOKENS has an entry that cannot be used", neoServerPage);
+                Assert.Contains("not-a-token", neoServerPage);
+                Assert.Contains("TKN-NEO", neoServerPage);
+                Assert.Contains("built in", neoServerPage);
+                Assert.Contains("BTCPAY_NEO_TOKENS", neoServerPage);
+                var neoxServerPage = await Page("/server/neo/NEOX");
+                Assert.Contains("XUSD-NEOX", neoxServerPage);
+                Assert.DoesNotContain("has an entry that cannot be used", neoxServerPage);
+                // The invoice page lists the NEO payment with its whole amount.
+                var invoicePage = await Page($"/invoices/{wholeInvoice.Id}");
+                Assert.Contains("neo-payment-details", invoicePage);
+                Assert.Contains("3 NEO", invoicePage);
+                // Another plugin's store page, with a token whose contract BSC_USDT_CONTRACT named and the chain confirmed.
+                var bscStorePage = await Page($"/stores/{store.Id}/bnbchain/USDT-BSC");
+                Assert.Contains("USDT on BNB Smart Chain (testnet) payment settings", bscStorePage);
+                Assert.DoesNotContain("it is counted with", bscStorePage);
+            }
+
             await host.StopAsync().WaitAsync(TimeSpan.FromSeconds(60));
         }
         finally
@@ -642,6 +789,14 @@ public class HostTests
                 Expiration = TimeSpan.FromHours(1),
             },
         });
+
+    /// <summary>What an ERC-20 contract answers when asked for its symbol or its decimals; any other call reverts.</summary>
+    static string? Erc20Answer(string data, string symbol, int decimals) => data switch
+    {
+        "0x95d89b41" => "0x" + 32.ToString("x64") + symbol.Length.ToString("x64") + Convert.ToHexStringLower(System.Text.Encoding.ASCII.GetBytes(symbol)).PadRight(64, '0'),
+        "0x313ce567" => "0x" + decimals.ToString("x64"),
+        _ => null,
+    };
 
     /// <summary>The Solana Pay reference at the end of a checkout link that starts as expected.</summary>
     static string Reference(string? link, string expectedStart)

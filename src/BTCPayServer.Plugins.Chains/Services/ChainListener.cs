@@ -142,7 +142,7 @@ public sealed class ChainListener<TPlugin>(
             var span = Math.Min(ceiling, state.LastBlockIndex + ranged.MaxBlocksPerRange);
             var range = await ranged.ScanRangeAsync((uint)(state.LastBlockIndex + 1), (uint)span, watched, tokens, token);
             foreach (var transfer in range.Transfers)
-                await recorder.RecordAsync(chain, transfer, token);
+                await recorder.RecordAsync(chain, transfer, method => rpc.DecimalsForRecordingAsync(chain, method, transfer, token));
             state.LastBlockIndex = span;
             state.LastBlockTime = range.ToTime;
             state.UpdatedAt = DateTimeOffset.UtcNow;
@@ -156,7 +156,7 @@ public sealed class ChainListener<TPlugin>(
             token.ThrowIfCancellationRequested();
             var block = await client.ScanBlockAsync((uint)index, watched, tokens, token);
             foreach (var transfer in block.Transfers)
-                await recorder.RecordAsync(chain, transfer, token);
+                await recorder.RecordAsync(chain, transfer, method => rpc.DecimalsForRecordingAsync(chain, method, transfer, token));
             state.LastBlockIndex = index;
             state.LastBlockTime = block.Time;
             state.UpdatedAt = DateTimeOffset.UtcNow;

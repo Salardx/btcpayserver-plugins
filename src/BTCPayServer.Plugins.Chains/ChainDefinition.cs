@@ -24,6 +24,16 @@ public sealed record PaymentMethodDefinition
     public required int Divisibility { get; init; }
     /// <summary>Default rate rules for this currency, in BTCPay's rule syntax.</summary>
     public string[] RateRules { get; init; } = [];
+    /// <summary>
+    /// The setting that named this token's contract, when an operator did: <c>{CHAIN}_TOKENS</c> for a token of
+    /// their own choice (<see cref="ConfiguredTokens"/>), <c>{CHAIN}_{CURRENCY}_CONTRACT</c> for another contract
+    /// behind a built-in token. Null for what is built in. The decimals of such a contract were never read by the
+    /// plugin's authors, and a wrong count would misread every payment by a power of ten, so no invoice is created
+    /// and no payment recorded before the chain has confirmed them.
+    /// </summary>
+    public string? ConfiguredBy { get; init; }
+
+    public bool Configured => ConfiguredBy is not null;
 
     public bool IsNative => TokenHash == TokenRegistry.Native;
 }
@@ -57,6 +67,11 @@ public sealed record ChainDefinition
     /// </summary>
     public string? NativeTransferLog { get; init; }
     public required IReadOnlyList<PaymentMethodDefinition> PaymentMethods { get; init; }
+    /// <summary>
+    /// What the operator's settings for this chain had wrong: each entry names the setting and the part that was left
+    /// out. A mistake there leaves a token out; it never stops the plugin, which would stop every other payment with it.
+    /// </summary>
+    public IReadOnlyList<string> ConfigurationProblems { get; init; } = [];
 
     public bool IsEvm => Kind == ChainProfile.Evm;
     public bool IsNear => Kind == ChainProfile.Near;

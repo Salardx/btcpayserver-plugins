@@ -19,19 +19,11 @@ public static class IoTeXChains
     /// <summary>
     /// IOTX is quoted against USDT on Binance and turned into dollars at Kraken's USDT rate: Coinbase has delisted IOTX,
     /// Kraken does not list it, and its Binance BTC pair moves in steps of one satoshi, about a tenth of the price.
-    /// Everything else goes through USD.
+    /// Every other currency goes through BTC (<see cref="DefaultRateRules"/>).
     /// </summary>
-    internal static readonly string[] IotxRateRules =
-    [
-        "IOTX_USD = binance(IOTX_USDT) * kraken(USDT_USD)",
-        "IOTX_X = IOTX_USD * USD_X",
-    ];
+    internal static readonly string[] IotxRateRules = DefaultRateRules.ThroughBitcoin("IOTX", "binance(IOTX_USDT) * kraken(USDT_USD)");
 
-    internal static readonly string[] UsdtRateRules =
-    [
-        "USDT_USD = kraken(USDT_USD)",
-        "USDT_X = USDT_USD * USD_X",
-    ];
+    internal static readonly string[] UsdtRateRules = DefaultRateRules.ThroughBitcoin("USDT", "kraken(USDT_USD)");
 
     /// <summary>ioUSDT: Tether USD bridged by ioTube (6 decimals), the dollar token the IoTeX Foundation pays its grants in.</summary>
     internal const string MainnetUsdt = "0x6fbcdc1169b5130c59e72e51ed68a84841c98cd1";

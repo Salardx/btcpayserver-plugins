@@ -6,16 +6,28 @@ using Newtonsoft.Json.Linq;
 namespace BTCPayServer.Plugins.Tests.Host;
 
 /// <summary>
-/// A Neo N3 node reduced to the four calls the plugin makes: getversion, getblockcount, getblock and
-/// getapplicationlog. Blocks carry real block times, so a transfer added after an invoice was created
-/// falls inside the invoice's window the way it does on chain.
+/// A Neo N3 node reduced to the calls the plugin makes: getversion, getblockcount, getblock, getapplicationlog
+/// and, for a token's symbol and decimals, invokefunction. Blocks carry real block times, so a transfer added
+/// after an invoice was created falls inside the invoice's window the way it does on chain.
 /// </summary>
 internal sealed class FakeNeoNode : FakeJsonRpcNode
 {
     readonly List<JObject> blocks = [];
     readonly Dictionary<string, JObject> logs = new(StringComparer.OrdinalIgnoreCase);
+    readonly Dictionary<string, (string Symbol, int Decimals)> tokens = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [TokenRegistry.NeoHash] = ("NEO", 0),
+        [TokenRegistry.GasHash] = ("GAS", 8),
+    };
 
     public uint NetworkMagic { get; set; } = 894710606;
+
+    /// <summary>Deploys a NEP-17 token: the node then answers for its symbol and decimals, as it does for NEO and GAS.</summary>
+    public void AddToken(string contract, string symbol, int decimals)
+    {
+        lock (Gate)
+            tokens[contract] = (symbol, decimals);
+    }
 
     public FakeNeoNode(int initialHeight = 100)
     {
@@ -110,6 +122,18 @@ internal sealed class FakeNeoNode : FakeJsonRpcNode
                     {
                         var id = args[0]!.Value<string>()!;
                         return logs.TryGetValue(id, out var log) ? log : throw new RpcError(-100, "Unknown transaction");
+                    }
+                case "invokefunction":
+                    {
+                        // A call of a contract that does not exist, or of a method it lacks, is answered, with the state FAULT.
+                        var contract = args[0]!.Value<string>()!;
+                        var operation = args[1]!.Value<string>()!;
+                        if (!tokens.TryGetValue(contract, out var token) || operation is not ("decimals" or "symbol"))
+                            return new JObject { ["state"] = "FAULT", ["stack"] = new JArray(), ["exception"] = $"called contract {contract} not found" };
+                        var item = operation == "decimals"
+                            ? new JObject { ["type"] = "Integer", ["value"] = token.Decimals.ToString(CultureInfo.InvariantCulture) }
+                            : new JObject { ["type"] = "ByteString", ["value"] = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(token.Symbol)) };
+                        return new JObject { ["state"] = "HALT", ["stack"] = new JArray(item) };
                     }
                 default:
                     throw new RpcError(-32601, $"Method not found: {method}");

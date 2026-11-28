@@ -9,9 +9,9 @@ using NBXplorer;
 namespace BTCPayServer.Plugins.Neo;
 
 /// <summary>
-/// GAS on Neo N3 and on Neo X as BTCPay Server payment methods. The plugin only watches the chain: the store lists
-/// the addresses it controls, every invoice reserves one of them, and the listener records the transfers that
-/// arrive there. No keys, no node, no custody.
+/// GAS, NEO, bNEO and configured NEP-17 tokens on Neo N3, and GAS and configured ERC-20 tokens on Neo X, as BTCPay
+/// Server payment methods. The plugin only watches the chain: the store lists the addresses it controls, every
+/// invoice reserves one of them, and the listener records the transfers that arrive there. No keys, no node, no custody.
 /// </summary>
 public class NeoPlugin : BaseBTCPayServerPlugin
 {

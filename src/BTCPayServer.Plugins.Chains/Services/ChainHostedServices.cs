@@ -3,14 +3,24 @@ using Microsoft.Extensions.Hosting;
 
 namespace BTCPayServer.Plugins.Chains.Services;
 
-/// <summary>Applies the server-side node overrides once BTCPay's settings repository is available.</summary>
-public sealed class ChainConfigurationBootstrapper<TPlugin>(ISettingsRepository settings, ChainPluginContext<TPlugin> context, EventAggregator events)
-    : IHostedService where TPlugin : class
+/// <summary>
+/// Applies the server-side node overrides once BTCPay's settings repository is available, and says in the log what
+/// the operator's settings had wrong (the plugin's server page shows the same).
+/// </summary>
+public sealed class ChainConfigurationBootstrapper<TPlugin>(
+    ISettingsRepository settings,
+    ChainPluginContext<TPlugin> context,
+    EventAggregator events,
+    ILogger<ChainConfigurationBootstrapper<TPlugin>> logger) : IHostedService where TPlugin : class
 {
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         foreach (var chain in context.Definition.Chains)
+        {
+            foreach (var problem in chain.ConfigurationProblems)
+                logger.LogError("{Chain}: {Problem}", chain.Id, problem);
             context.Replace(await ChainDefaults.OverrideWithServerSettingsAsync(chain, settings));
+        }
         events.Publish(new ChainSettingsChanged { PluginId = context.PluginId });
     }
 

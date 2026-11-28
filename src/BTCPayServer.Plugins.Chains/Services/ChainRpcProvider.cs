@@ -37,6 +37,8 @@ public sealed class ChainRpcProvider<TPlugin> where TPlugin : class
     readonly EventAggregator events;
     readonly ChainStateStore states;
     readonly ILoggerFactory loggers;
+    readonly ConcurrentDictionary<(string ChainId, string TokenHash), (TokenCheck Check, DateTimeOffset At)> tokenChecks = new();
+    readonly ConcurrentDictionary<(string ChainId, string TxId, int NotifyIndex), DateTimeOffset> waitingPayments = new();
     ImmutableDictionary<string, IChainClient> clients = ImmutableDictionary<string, IChainClient>.Empty;
 
     public ChainRpcProvider(ChainPluginContext<TPlugin> context, EventAggregator events, ChainStateStore states, ILoggerFactory loggers)
@@ -60,6 +62,80 @@ public sealed class ChainRpcProvider<TPlugin> where TPlugin : class
 
     public bool IsAvailable(string chainId) =>
         Summaries.TryGetValue(chainId, out var summary) && summary.Available;
+
+    /// <summary>How long a check that could not be made stands before the chain is asked again: a token that cannot be read must not cost every invoice a round of calls.</summary>
+    internal TimeSpan RetryUnknownAfter { get; set; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>How long the listener waits at a payment in a token it cannot confirm before it leaves that one payment to be settled by hand.</summary>
+    internal TimeSpan GiveUpAfter { get; set; } = TimeSpan.FromMinutes(3);
+
+    /// <summary>
+    /// The decimals check of a token whose contract a setting named (<see cref="TokenChecks"/>). What the chain said
+    /// stands for the life of the process: the answer came from a node that proved to be on the right network, and a
+    /// contract keeps its decimals. A question that failed is asked again after <see cref="RetryUnknownAfter"/>.
+    /// </summary>
+    public async Task<TokenCheck> CheckTokenAsync(ChainDefinition chain, PaymentMethodDefinition method, CancellationToken cancellationToken)
+    {
+        if (!method.Configured)
+            return TokenCheck.Fine;
+        var key = (chain.Id, method.TokenHash);
+        if (tokenChecks.TryGetValue(key, out var known)
+            && (known.Check.State != TokenCheckState.Unknown || DateTimeOffset.UtcNow - known.At < RetryUnknownAfter))
+            return known.Check;
+        var check = await TokenChecks.CheckAsync(GetClient(chain.Id), chain, method, cancellationToken);
+        tokenChecks[key] = (check, DateTimeOffset.UtcNow);
+        if (!check.Verified)
+            loggers.CreateLogger<ChainRpcProvider<TPlugin>>().LogWarning("{Chain}: {Problem}", chain.Id, check.Problem);
+        return check;
+    }
+
+    /// <summary>
+    /// The same with a deadline, for a caller a customer is waiting on: a node that does not answer in time counts
+    /// as one that could not be asked, and nothing is kept, so the next caller asks again.
+    /// </summary>
+    public async Task<TokenCheck> CheckTokenAsync(ChainDefinition chain, PaymentMethodDefinition method, TimeSpan deadline)
+    {
+        using var limit = new CancellationTokenSource(deadline);
+        try
+        {
+            return await CheckTokenAsync(chain, method, limit.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return TokenCheck.Unknown(
+                $"{method.DisplayName} is off until {chain.DisplayName} confirms the decimals of the contract {method.TokenHash}: the node did not answer within {deadline.TotalSeconds:0} seconds.");
+        }
+    }
+
+    /// <summary>
+    /// The decimals to count a payment with, asked when a transfer is about to be recorded on an invoice. A built-in
+    /// token has its own. A token whose contract a setting named is counted with what the chain reports: its invoice
+    /// may be open from before a restart changed the setting, and then the chain is right and the setting is not.
+    /// While the chain cannot be asked this throws, so the listener keeps its place and reads the block again. After
+    /// <see cref="GiveUpAfter"/> it returns null and says so in the log: that one payment is left to be settled by
+    /// hand, because a listener that waited longer would hold back every other payment of the chain. It is asked
+    /// only for a transfer that matches an open invoice, so a transfer nobody is waiting for can hold nothing up.
+    /// </summary>
+    public async Task<int?> DecimalsForRecordingAsync(ChainDefinition chain, PaymentMethodDefinition method, TokenTransfer transfer, CancellationToken cancellationToken)
+    {
+        if (!method.Configured)
+            return method.Decimals;
+        var waiting = (chain.Id, transfer.TxId, transfer.NotifyIndex);
+        var check = await CheckTokenAsync(chain, method, cancellationToken);
+        if (check.ChainDecimals is { } decimals)
+        {
+            waitingPayments.TryRemove(waiting, out _);
+            return decimals;
+        }
+        var since = waitingPayments.GetOrAdd(waiting, DateTimeOffset.UtcNow);
+        if (DateTimeOffset.UtcNow - since < GiveUpAfter)
+            throw new InvalidOperationException($"{check.Problem} A payment in it waits in block {transfer.BlockIndex}, transaction {transfer.TxId}; the block is read again.");
+        waitingPayments.TryRemove(waiting, out _);
+        loggers.CreateLogger<ChainRpcProvider<TPlugin>>().LogError(
+            "{Chain}: {Problem} The payment of {Units} base units in transaction {Tx} (block {Block}) to {Address} is NOT recorded: settle its invoice by hand.",
+            chain.Id, check.Problem, transfer.Amount, transfer.TxId, transfer.BlockIndex, transfer.To);
+        return null;
+    }
 
     void LoadClients()
     {

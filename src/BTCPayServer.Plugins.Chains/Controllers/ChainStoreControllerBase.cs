@@ -32,7 +32,7 @@ public abstract class ChainStoreControllerBase<TPlugin> : Controller where TPlug
         var excluded = Store.GetStoreBlob().GetExcludedPaymentMethods();
         var saved = Store.GetPaymentMethodConfig<ChainPaymentMethodConfig>(paymentMethodId, handlers);
         var config = saved ?? new ChainPaymentMethodConfig();
-        var reserved = await Get<AddressAllocator>().GetUsedAddresses(chain, paymentMethodId, config.Addresses);
+        var reserved = await Get<AddressAllocator>().GetUsedAddresses(chain, config.Addresses);
         var rpc = Get<ChainRpcProvider<TPlugin>>();
         rpc.Summaries.TryGetValue(chain.Id, out var summary);
         var client = rpc.GetClient(chain.Id);
@@ -46,6 +46,9 @@ public abstract class ChainStoreControllerBase<TPlugin> : Controller where TPlug
                 Note = await DestinationChecks.NoteAsync(client, address, method, HttpContext.RequestAborted),
             });
         }
+        // A configured token is checked against the chain while the node answers; when it does not, the node's own
+        // status below says so, and the page must not wait for it.
+        var token = summary?.RpcAvailable is true ? await rpc.CheckTokenAsync(chain, method, HttpContext.RequestAborted) : TokenCheck.Fine;
         return View(new EditChainPaymentMethodViewModel
         {
             PluginNavKey = context.Definition.NavKey,
@@ -64,6 +67,8 @@ public abstract class ChainStoreControllerBase<TPlugin> : Controller where TPlug
             NodeError = summary?.Error,
             LatestBlockOnNode = summary?.LatestBlockOnNode,
             LatestBlockScanned = summary?.LatestBlockScanned,
+            WholeUnits = method.Divisibility == 0,
+            TokenProblem = token.Problem,
             Addresses = addresses.ToArray(),
         });
     }
@@ -119,10 +124,16 @@ public abstract class ChainStoreControllerBase<TPlugin> : Controller where TPlug
                 });
                 return RedirectToAction(nameof(GetStorePaymentMethod), new { storeId = store.Id, paymentMethodId });
             }
-            var client = Get<ChainRpcProvider<TPlugin>>().GetClient(chain.Id);
-            if (await DestinationChecks.FirstProblemAsync(client, added, method, HttpContext.RequestAborted) is { } problem)
+            var rpc = Get<ChainRpcProvider<TPlugin>>();
+            if (await DestinationChecks.FirstProblemAsync(rpc.GetClient(chain.Id), added, method, HttpContext.RequestAborted) is { } problem)
             {
                 ModelState.AddModelError(nameof(input.Address), problem);
+                return await GetStorePaymentMethod(paymentMethodId);
+            }
+            // A configured token whose decimals differ from the chain's takes no addresses: it could never take an invoice.
+            if (await rpc.CheckTokenAsync(chain, method, HttpContext.RequestAborted) is { State: TokenCheckState.Mismatch, Problem: { } mismatch })
+            {
+                ModelState.AddModelError(nameof(input.Address), mismatch);
                 return await GetStorePaymentMethod(paymentMethodId);
             }
             config.Addresses = [.. config.Addresses, .. added];

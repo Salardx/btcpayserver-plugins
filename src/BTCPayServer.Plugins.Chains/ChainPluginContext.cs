@@ -19,6 +19,22 @@ public sealed class ChainPluginContext<TPlugin> where TPlugin : class
         chains = definition.Chains.ToArray();
         if (chains.Select(c => c.Id).Distinct(StringComparer.Ordinal).Count() != chains.Length)
             throw new ArgumentException("Chain ids must be unique within a plugin.", nameof(definition));
+        // BTCPay Server keeps one precision and one set of price rules per currency code, so a code means the same on
+        // every chain of a plugin, as GAS does on both Neo chains. Configured tokens that would break this are left out
+        // when the settings are read (ConfiguredTokens); here it guards the built-in definitions.
+        var known = new Dictionary<string, PaymentMethodDefinition>(StringComparer.Ordinal);
+        foreach (var method in chains.SelectMany(c => c.PaymentMethods))
+        {
+            if (known.TryAdd(method.Currency, method))
+                continue;
+            var first = known[method.Currency];
+            if (first.Divisibility != method.Divisibility)
+                throw new ArgumentException(
+                    $"{method.Currency} is shown with {first.Divisibility} decimals on one chain and {method.Divisibility} on another. Give one of them another currency code.",
+                    nameof(definition));
+            if (!first.RateRules.SequenceEqual(method.RateRules, StringComparer.Ordinal))
+                throw new ArgumentException($"{method.Currency} is priced by different rules on two chains. Give one of them another currency code.", nameof(definition));
+        }
     }
 
     public ChainPluginDefinition Definition { get; }

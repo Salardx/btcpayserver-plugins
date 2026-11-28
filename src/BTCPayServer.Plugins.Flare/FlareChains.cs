@@ -10,28 +10,17 @@ namespace BTCPayServer.Plugins.Flare;
 /// Flare: the chain's own coin, the dollar token USD₮0 and FXRP, the XRP that Flare's FAssets system brings on chain.
 /// BTCPay's network type picks mainnet (chain 14) or the Coston2 testnet (chain 114); regtest counts as testnet.
 /// Coston2 has a test FXRP; a test USD₮0 appears there only when <c>FLARE_USDT0_CONTRACT</c> names a contract.
-/// All three are priced by Flare's own oracle, the FTSO, read on chain by <see cref="FtsoRateProvider"/>.
+/// All three are priced in dollars by Flare's own oracle, the FTSO, read on chain by <see cref="FtsoRateProvider"/>;
+/// every other currency goes through BTC, at the oracle's own BTC/USD and then the store's source (<see cref="DefaultRateRules"/>).
 /// </summary>
 public static class FlareChains
 {
-    internal static readonly string[] FlrRateRules =
-    [
-        $"FLR_USD = {FtsoRateProvider.SourceId}(FLR_USD)",
-        "FLR_X = FLR_USD * USD_X",
-    ];
+    internal static readonly string[] FlrRateRules = DefaultRateRules.ThroughBitcoin("FLR", $"{FtsoRateProvider.SourceId}(FLR_USD)", $"{FtsoRateProvider.SourceId}(BTC_USD)");
 
     /// <summary>One FXRP is one XRP held by the FAssets system, so it takes the oracle's XRP price.</summary>
-    internal static readonly string[] FxrpRateRules =
-    [
-        $"FXRP_USD = {FtsoRateProvider.SourceId}(XRP_USD)",
-        "FXRP_X = FXRP_USD * USD_X",
-    ];
+    internal static readonly string[] FxrpRateRules = DefaultRateRules.ThroughBitcoin("FXRP", $"{FtsoRateProvider.SourceId}(XRP_USD)", $"{FtsoRateProvider.SourceId}(BTC_USD)");
 
-    internal static readonly string[] Usdt0RateRules =
-    [
-        $"USDT0_USD = {FtsoRateProvider.SourceId}(USDT_USD)",
-        "USDT0_X = USDT0_USD * USD_X",
-    ];
+    internal static readonly string[] Usdt0RateRules = DefaultRateRules.ThroughBitcoin("USDT0", $"{FtsoRateProvider.SourceId}(USDT_USD)", $"{FtsoRateProvider.SourceId}(BTC_USD)");
 
     /// <summary>USD₮0 on Flare mainnet (6 decimals).</summary>
     internal const string MainnetUsdt0 = "0xe7cd86e13ac4309349f30b3435a9d337750fc82d";

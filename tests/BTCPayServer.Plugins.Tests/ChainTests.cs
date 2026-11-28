@@ -146,7 +146,10 @@ public class ChainTests
         Assert.Equal(["BNB", "USDT"], configured.PaymentMethods.Select(m => m.Currency));
         Assert.Equal("0x337610d27c682e347c9cd60bd4b3b107c9d34ddd", Method(configured, "USDT").TokenHash);
 
-        Assert.Throws<InvalidOperationException>(() => ChainDefaults.ApplyConfiguration(testnet, Configuration(("BSC_USDC_CONTRACT", "not-a-contract"))));
+        // A value that is no contract address leaves its token out and says so; it does not stop the plugin.
+        var invalid = ChainDefaults.ApplyConfiguration(testnet, Configuration(("BSC_USDC_CONTRACT", "not-a-contract")));
+        Assert.Equal(["BNB"], invalid.PaymentMethods.Select(m => m.Currency));
+        Assert.StartsWith("BSC_USDC_CONTRACT is not a BNB Smart Chain contract address", Assert.Single(invalid.ConfigurationProblems));
 
         var n3 = ChainDefaults.ApplyConfiguration(N3, Configuration(("NEO_JSONRPC_URI", "https://rpc.example/neo")));
         Assert.Equal(["https://rpc.example/neo"], n3.JsonRpcUris);

@@ -79,14 +79,17 @@ public class SolanaTests
         Assert.Equal(["https://node.example/rpc"], configured.JsonRpcUris);
 
         var broken = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["SOLANA_USDT_CONTRACT"] = "0x5aaeb6053f3e94c9b9a09f33669435e7ef1beaed" }).Build();
-        Assert.Throws<InvalidOperationException>(() => SolanaChains.Definition(ChainName.Testnet, broken));
+        // A value that is no mint address leaves USDT out and says so; SOL and USDC go on.
+        var withoutUsdt = Assert.Single(SolanaChains.Definition(ChainName.Testnet, broken).Chains);
+        Assert.Equal(["SOL-SOLANA", "USDC-SOLANA"], withoutUsdt.PaymentMethods.Select(m => withoutUsdt.PaymentMethodId(m).ToString()));
+        Assert.StartsWith("SOLANA_USDT_CONTRACT is not a Solana contract address", Assert.Single(withoutUsdt.ConfigurationProblems));
     }
 
     [Fact]
     public void Sol_is_priced_through_its_dollar_rate()
     {
         Assert.Equal(75m, RateRuleCheck.Evaluate(SolanaChains.SolRateRules, "SOL_USD", ("coinbasepro", "SOL_USD", 75m)));
-        Assert.Equal(67.5m, RateRuleCheck.Evaluate(SolanaChains.SolRateRules, "SOL_EUR", ("coinbasepro", "SOL_USD", 75m), ("kraken", "USD_EUR", 0.9m)));
+        Assert.Equal(67.5m, RateRuleCheck.Evaluate(SolanaChains.SolRateRules, "SOL_EUR", ("coinbasepro", "SOL_USD", 75m), ("kraken", "BTC_USD", 50_000m), ("kraken", "BTC_EUR", 45_000m)));
     }
 
     [Theory]

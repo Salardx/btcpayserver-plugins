@@ -12,7 +12,7 @@
     <RootNamespace>BTCPayServer.Plugins.Flare</RootNamespace>
     <Product>Flare Payment Watcher</Product>
     <Description>Accept FLR, USD₮0 and FXRP on Flare straight to your own wallet, priced by Flare's FTSO oracle. Watch-only: no node, no keys, no custody.</Description>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <Authors>Salardx</Authors>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <AddRazorSupportForMvc>true</AddRazorSupportForMvc>

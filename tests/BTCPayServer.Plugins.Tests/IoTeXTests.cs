@@ -72,7 +72,7 @@ public class IoTeXTests
         Assert.Equal(0.0024m, RateRuleCheck.Evaluate(IoTeXChains.IotxRateRules, "IOTX_USD", ("binance", "IOTX_USDT", 0.0024m), ("kraken", "USDT_USD", 1m)));
         Assert.Equal(0.002376m, RateRuleCheck.Evaluate(IoTeXChains.IotxRateRules, "IOTX_USD", ("binance", "IOTX_USDT", 0.0024m), ("kraken", "USDT_USD", 0.99m)));
         Assert.Equal(0.00216m, RateRuleCheck.Evaluate(IoTeXChains.IotxRateRules, "IOTX_EUR",
-            ("binance", "IOTX_USDT", 0.0024m), ("kraken", "USDT_USD", 1m), ("kraken", "USD_EUR", 0.9m)));
+            ("binance", "IOTX_USDT", 0.0024m), ("kraken", "USDT_USD", 1m), ("kraken", "BTC_USD", 50_000m), ("kraken", "BTC_EUR", 45_000m)));
         Assert.Equal(0.999m, RateRuleCheck.Evaluate(IoTeXChains.UsdtRateRules, "USDT_USD", ("kraken", "USDT_USD", 0.999m)));
     }
 }

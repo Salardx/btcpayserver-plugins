@@ -24,6 +24,9 @@ public class ChainPaymentMethodHandler<TPlugin>(
     ChainRpcProvider<TPlugin> rpc,
     AddressAllocator allocator) : IChainPaymentMethodHandler where TPlugin : class
 {
+    /// <summary>How long an invoice being created waits for the chain to confirm a token's decimals, the first time it is asked.</summary>
+    static readonly TimeSpan TokenCheckDeadline = TimeSpan.FromSeconds(10);
+
     public JsonSerializer Serializer { get; } = BlobSerializer.CreateSerializer().Serializer;
 
     public PaymentMethodId PaymentMethodId { get; } = chain.PaymentMethodId(method);
@@ -46,6 +49,10 @@ public class ChainPaymentMethodHandler<TPlugin>(
     {
         if (!rpc.IsAvailable(Chain.Id))
             throw new PaymentMethodUnavailableException($"The {Chain.DisplayName} node is not available or the listener is behind.");
+        // A token whose contract a setting named is offered only once the chain has confirmed its decimals.
+        var token = await rpc.CheckTokenAsync(Chain, Method, TokenCheckDeadline);
+        if (!token.Verified)
+            throw new PaymentMethodUnavailableException(token.Problem);
         var config = ParsePaymentMethodConfig(context.PaymentMethodConfig);
         string address;
         string? reference = null;
@@ -89,6 +96,11 @@ public class ChainPaymentMethodHandler<TPlugin>(
             config.Addresses = normalized;
             if (await DestinationChecks.FirstProblemAsync(rpc.GetClient(Chain.Id), normalized, Method, CancellationToken.None) is { } problem)
                 validationContext.ModelState.AddModelError(nameof(config.Addresses), problem);
+            // A configured token whose decimals differ from the chain's takes no addresses. One the node cannot answer
+            // for right now does, because the node's health must not block the merchant; its invoices wait for the answer.
+            else if (normalized.Length > 0
+                     && await rpc.CheckTokenAsync(Chain, Method, TokenCheckDeadline) is { State: TokenCheckState.Mismatch, Problem: { } mismatch })
+                validationContext.ModelState.AddModelError(nameof(config.Addresses), mismatch);
         }
         if (!Enum.IsDefined(config.PaymentLinkFormat))
             validationContext.ModelState.AddModelError(nameof(config.PaymentLinkFormat), "Unknown payment link format.");

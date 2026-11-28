@@ -86,7 +86,7 @@ public class ArcTests
         Assert.Equal(1m, RateRuleCheck.Evaluate(ArcChains.EurcRateRules, "EURC_EUR"));
         Assert.Equal(1.25m, Math.Round(RateRuleCheck.Evaluate(ArcChains.EurcRateRules, "EURC_USD", ("kraken", "BTC_EUR", 60000m), ("kraken", "BTC_USD", 75000m)), 12));
         Assert.Equal(0.999m, RateRuleCheck.Evaluate(ArcChains.UsdcRateRules, "USDC_USD", ("kraken", "USDC_USD", 0.999m)));
-        Assert.Equal(0.8991m, RateRuleCheck.Evaluate(ArcChains.UsdcRateRules, "USDC_EUR", ("kraken", "USDC_USD", 0.999m), ("kraken", "USD_EUR", 0.9m)));
+        Assert.Equal(0.8991m, RateRuleCheck.Evaluate(ArcChains.UsdcRateRules, "USDC_EUR", ("kraken", "USDC_USD", 0.999m), ("kraken", "BTC_USD", 50_000m), ("kraken", "BTC_EUR", 45_000m)));
     }
 
     [Fact]

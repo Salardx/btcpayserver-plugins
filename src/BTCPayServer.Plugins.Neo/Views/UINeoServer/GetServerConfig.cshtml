@@ -1,9 +1,13 @@
 @using BTCPayServer.Abstractions.Extensions
 @using BTCPayServer.Abstractions.Models
+@using BTCPayServer.Plugins.Chains
+@using BTCPayServer.Plugins.Neo
 @using Microsoft.AspNetCore.Mvc.TagHelpers
 @model BTCPayServer.Plugins.Chains.Controllers.ChainServerConfigViewModel
+@inject ChainPluginContext<NeoPlugin> Plugin
 @{
     ViewData.SetLayoutModel(new LayoutModel($"{Model.PluginId}-{Model.ChainId}", Model.DisplayName ?? Model.PluginId ?? "").SetCategory(WellKnownCategories.Server));
+    Plugin.TryGetChain(Model.ChainId, out var chain);
 }
 
 <form method="post" enctype="multipart/form-data">
@@ -31,6 +35,38 @@
         </div>
     </div>
 </form>
+@if (chain is not null)
+{
+    var setting = ConfiguredTokens.SettingKey(chain);
+    <div class="row mt-5">
+        <div class="col-md-8">
+            <h4>Payment methods</h4>
+            @foreach (var problem in chain.ConfigurationProblems)
+            {
+                <div class="alert alert-danger" role="alert">@problem</div>
+            }
+            <table class="table table-hover" data-testid="@(chain.Id.ToLowerInvariant())-payment-methods">
+                <thead><tr><th>Payment method</th><th>Contract</th><th>Decimals</th><th>Source</th></tr></thead>
+                <tbody>
+                @foreach (var method in chain.PaymentMethods)
+                {
+                    <tr>
+                        <td>@method.DisplayName <span class="text-muted">@chain.PaymentMethodId(method)</span></td>
+                        <td class="text-break">@(method.IsNative ? "the chain's own coin" : method.TokenHash)</td>
+                        <td>@method.Decimals</td>
+                        <td>@(method.ConfiguredBy ?? "built in")</td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+            <div class="form-text">
+                To accept another token on @chain.DisplayName, name it in the setting <code>@setting</code> (as an environment variable: <code>@($"BTCPAY_{setting}")</code>) and restart BTCPay Server.
+                An entry is <code>CODE:contract:decimals</code>; entries are separated by commas. Add <code>:USD</code> to price a dollar token at one dollar, or another currency code to price the token like that currency; without it the store's rate rules must price the code.
+                Before a token takes its first invoice, the contract's decimals are read from the chain, and the token stays off if they differ from the setting. An entry that cannot be used is left out and named above.
+            </div>
+        </div>
+    </div>
+}
 
 @section PageFootContent {
     @await Html.PartialAsync("_ValidationScriptsPartial")

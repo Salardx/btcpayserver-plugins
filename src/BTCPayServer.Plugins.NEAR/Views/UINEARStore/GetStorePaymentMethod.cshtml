@@ -22,6 +22,10 @@
         <p class="mb-0">
             Payments go straight to these NEAR accounts, which only you control. Each open invoice reserves one account until it is paid or expires, so list several; sub-accounts such as <code>pay1.shop.near</code>, <code>pay2.shop.near</code> work well.
         </p>
+        @if (Model.TokenProblem is not null)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">@Model.TokenProblem</div>
+        }
         <form method="post"
               asp-route-storeId="@Context.GetRouteValue("storeId")"
               asp-route-paymentMethodId="@Context.GetRouteValue("paymentMethodId")"

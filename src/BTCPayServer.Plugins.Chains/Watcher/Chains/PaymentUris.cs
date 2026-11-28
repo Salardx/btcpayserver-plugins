@@ -22,11 +22,13 @@ public static class PaymentUris
         }
         if (!chain.IsEvm)
         {
+            // NEP-9 names NEO and GAS by word and any other token by its script hash, big-endian and without the
+            // "0x" the hash is written with elsewhere: neon-js takes exactly 40 hex digits and refuses the rest.
             var asset = token.Hash switch
             {
                 TokenRegistry.NeoHash => "neo",
                 TokenRegistry.GasHash => "gas",
-                _ => token.Hash,
+                _ => token.Hash.StartsWith("0x", StringComparison.Ordinal) ? token.Hash[2..] : token.Hash,
             };
             return $"neo:{address}?asset={asset}&amount={amount}";
         }

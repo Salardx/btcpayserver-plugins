@@ -16,25 +16,13 @@ public static class AvalancheChains
 {
     /// <summary>
     /// AVAX is quoted in USD on Coinbase, which answers from anywhere (Binance refuses US addresses, and BTCPay's Kraken
-    /// source reads a fixed list of pairs without AVAX); the dollar tokens are quoted on Kraken; everything else goes through USD.
+    /// source reads a fixed list of pairs without AVAX); the dollar tokens are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).
     /// </summary>
-    internal static readonly string[] AvaxRateRules =
-    [
-        "AVAX_USD = coinbasepro(AVAX_USD)",
-        "AVAX_X = AVAX_USD * USD_X",
-    ];
+    internal static readonly string[] AvaxRateRules = DefaultRateRules.ThroughBitcoin("AVAX", "coinbasepro(AVAX_USD)");
 
-    internal static readonly string[] UsdcRateRules =
-    [
-        "USDC_USD = kraken(USDC_USD)",
-        "USDC_X = USDC_USD * USD_X",
-    ];
+    internal static readonly string[] UsdcRateRules = DefaultRateRules.ThroughBitcoin("USDC", "kraken(USDC_USD)");
 
-    internal static readonly string[] UsdtRateRules =
-    [
-        "USDT_USD = kraken(USDT_USD)",
-        "USDT_X = USDT_USD * USD_X",
-    ];
+    internal static readonly string[] UsdtRateRules = DefaultRateRules.ThroughBitcoin("USDT", "kraken(USDT_USD)");
 
     /// <summary>USDC issued by Circle on the C-Chain (6 decimals): the mainnet contract and Circle's Fuji contract.</summary>
     internal const string MainnetUsdc = "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e";

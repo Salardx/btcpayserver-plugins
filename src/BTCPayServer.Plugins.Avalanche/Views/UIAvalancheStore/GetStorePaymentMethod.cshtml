@@ -22,6 +22,10 @@
         <p class="mb-0">
             Payments go straight to these @Model.ChainDisplayName addresses, which only you control. Each open invoice reserves one address until it is paid or expires, so list several.
         </p>
+        @if (Model.TokenProblem is not null)
+        {
+            <div class="alert alert-danger mt-3 mb-0" role="alert">@Model.TokenProblem</div>
+        }
         <form method="post"
               asp-route-storeId="@Context.GetRouteValue("storeId")"
               asp-route-paymentMethodId="@Context.GetRouteValue("paymentMethodId")"

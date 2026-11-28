@@ -15,25 +15,13 @@ public static class NEARChains
 {
     /// <summary>
     /// NEAR is quoted in USD on Coinbase, which answers from anywhere (Binance refuses US addresses, and BTCPay's Kraken
-    /// source reads a fixed list of pairs without NEAR); the dollar tokens are quoted on Kraken; everything else goes through USD.
+    /// source reads a fixed list of pairs without NEAR); the dollar tokens are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).
     /// </summary>
-    internal static readonly string[] NearRateRules =
-    [
-        "NEAR_USD = coinbasepro(NEAR_USD)",
-        "NEAR_X = NEAR_USD * USD_X",
-    ];
+    internal static readonly string[] NearRateRules = DefaultRateRules.ThroughBitcoin("NEAR", "coinbasepro(NEAR_USD)");
 
-    internal static readonly string[] UsdcRateRules =
-    [
-        "USDC_USD = kraken(USDC_USD)",
-        "USDC_X = USDC_USD * USD_X",
-    ];
+    internal static readonly string[] UsdcRateRules = DefaultRateRules.ThroughBitcoin("USDC", "kraken(USDC_USD)");
 
-    internal static readonly string[] UsdtRateRules =
-    [
-        "USDT_USD = kraken(USDT_USD)",
-        "USDT_X = USDT_USD * USD_X",
-    ];
+    internal static readonly string[] UsdtRateRules = DefaultRateRules.ThroughBitcoin("USDT", "kraken(USDT_USD)");
 
     /// <summary>USDC issued by Circle on NEAR (NEP-141, 6 decimals): the mainnet contract and Circle's testnet contract.</summary>
     internal const string MainnetUsdc = "17208628f84f5d6ad33f0da3bbbeb27ffcb398eac501a31bd6ad2011e36133a1";
