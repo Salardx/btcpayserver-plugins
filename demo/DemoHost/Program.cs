@@ -65,8 +65,8 @@ var config = new Dictionary<string, string?>
         typeof(SolanaPlugin).Assembly.Location, typeof(ArcPlugin).Assembly.Location, typeof(AvalanchePlugin).Assembly.Location, typeof(FlarePlugin).Assembly.Location,
         typeof(IoTeXPlugin).Assembly.Location),
 };
-// Node overrides ({CHAIN}_JSONRPC_URI), token contracts ({CHAIN}_{CURRENCY}_CONTRACT) and further tokens ({CHAIN}_TOKENS)
-// pass through from the environment.
+// Node overrides ({CHAIN}_JSONRPC_URI), token contracts ({CHAIN}_{CURRENCY}_CONTRACT) and further tokens ({CHAIN}_TOKENS,
+// which the Neo chains read) pass through from the environment.
 foreach (var chain in new[] { "NEAR", "NEO", "NEOX", "BSC", "SOLANA", "ARC", "AVAXC", "FLARE", "IOTEX" })
     foreach (var setting in new[] { "JSONRPC_URI", "USDT_CONTRACT", "USDC_CONTRACT", "EURC_CONTRACT", "USDT0_CONTRACT", "FXRP_CONTRACT", "BNEO_CONTRACT", "TOKENS" })
         if (Environment.GetEnvironmentVariable($"{chain}_{setting}") is { Length: > 0 } value)

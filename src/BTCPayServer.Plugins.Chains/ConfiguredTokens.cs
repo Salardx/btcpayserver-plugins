@@ -11,6 +11,7 @@ namespace BTCPayServer.Plugins.Chains;
 /// it as typed, the code is its upper case). PEG prices the token one for one with a currency BTCPay Server can
 /// already price: USD for a dollar token, NEO for a wrapped NEO. Without it the store's own rate rules price the code.
 /// An entry that cannot be used is left out and reported; the other entries and the plugin go on.
+/// The setting is read only on a chain that turns it on (<see cref="ChainDefinition.TokensBySetting"/>).
 /// </summary>
 public static class ConfiguredTokens
 {

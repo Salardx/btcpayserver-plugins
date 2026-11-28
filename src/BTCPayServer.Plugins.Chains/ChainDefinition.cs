@@ -68,6 +68,12 @@ public sealed record ChainDefinition
     public string? NativeTransferLog { get; init; }
     public required IReadOnlyList<PaymentMethodDefinition> PaymentMethods { get; init; }
     /// <summary>
+    /// Whether <c>{CHAIN}_TOKENS</c> is read for this chain, so that an operator can add tokens of their own choice
+    /// (<see cref="ConfiguredTokens"/>). A plugin turns it on for a chain where such tokens are tested end to end,
+    /// from the setting to a settled invoice; on any other chain the setting is not read.
+    /// </summary>
+    public bool TokensBySetting { get; init; }
+    /// <summary>
     /// What the operator's settings for this chain had wrong: each entry names the setting and the part that was left
     /// out. A mistake there leaves a token out; it never stops the plugin, which would stop every other payment with it.
     /// </summary>

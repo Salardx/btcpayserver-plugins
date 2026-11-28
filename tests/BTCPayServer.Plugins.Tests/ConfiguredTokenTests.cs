@@ -36,6 +36,24 @@ public class ConfiguredTokenTests
     static PaymentMethodDefinition Method(ChainDefinition chain, string currency) => chain.PaymentMethods.Single(m => m.Currency == currency);
 
     [Fact]
+    public void The_setting_is_read_only_on_a_chain_that_turns_it_on()
+    {
+        Assert.True(N3.TokensBySetting);
+        Assert.True(NeoX.TokensBySetting);
+
+        // Turned off, nothing is read: no token, and nothing to report either, not even for an entry that is no token.
+        var off = ChainDefaults.ApplyConfiguration(N3 with { TokensBySetting = false }, Configuration(("NEO_TOKENS", $"FLM:{Flm}:8, not-a-token")));
+        Assert.Equal(new[] { "GAS", "NEO", "BNEO" }, off.PaymentMethods.Select(m => m.Currency));
+        Assert.Empty(off.ConfigurationProblems);
+
+        // A chain of another plugin, which has no tests of such tokens, does not turn it on.
+        var bsc = Assert.Single(BNBChains.Definition(ChainName.Mainnet, Configuration(("BSC_TOKENS", "TKN:0x1111111111111111111111111111111111111111:18:USD"))).Chains);
+        Assert.False(bsc.TokensBySetting);
+        Assert.DoesNotContain(bsc.PaymentMethods, m => m.Currency == "TKN");
+        Assert.Empty(bsc.ConfigurationProblems);
+    }
+
+    [Fact]
     public void One_setting_adds_nep17_tokens_to_neo_n3()
     {
         var chain = ChainDefaults.ApplyConfiguration(N3, Configuration(

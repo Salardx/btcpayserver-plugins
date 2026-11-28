@@ -14,8 +14,9 @@ public static class ChainDefaults
 {
     /// <summary>
     /// <c>{CHAIN}_JSONRPC_URI</c> replaces the default nodes, <c>{CHAIN}_{CURRENCY}_CONTRACT</c> sets or replaces the
-    /// contract of a built-in token, and <c>{CHAIN}_TOKENS</c> adds tokens of the operator's own choice
-    /// (<see cref="ConfiguredTokens"/>). A built-in token without a contract on this network is dropped, so a plugin
+    /// contract of a built-in token, and on a chain that takes them (<see cref="ChainDefinition.TokensBySetting"/>)
+    /// <c>{CHAIN}_TOKENS</c> adds tokens of the operator's own choice (<see cref="ConfiguredTokens"/>).
+    /// A built-in token without a contract on this network is dropped, so a plugin
     /// can offer a token on mainnet only and still let a testnet operator supply one. A setting that cannot be used
     /// leaves its token out and is reported in <see cref="ChainDefinition.ConfigurationProblems"/>; it never throws,
     /// because BTCPay Server disables a plugin that throws while it starts, and every other payment with it.
@@ -71,7 +72,8 @@ public static class ChainDefaults
                 continue;
             methods.Add(resolved);
         }
-        methods.AddRange(ConfiguredTokens.Parse(chain, configuration.GetOrDefault<string?>(ConfiguredTokens.SettingKey(chain), null), methods, elsewhere, problems));
+        if (chain.TokensBySetting)
+            methods.AddRange(ConfiguredTokens.Parse(chain, configuration.GetOrDefault<string?>(ConfiguredTokens.SettingKey(chain), null), methods, elsewhere, problems));
         return chain with
         {
             JsonRpcUris = Override(configuration.GetOrDefault<string?>($"{chain.Id}_JSONRPC_URI", null), chain.JsonRpcUris),

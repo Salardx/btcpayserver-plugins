@@ -23,7 +23,7 @@ public class EditChainPaymentMethodViewModel
     public long? LatestBlockScanned { get; init; }
     /// <summary>Whether the currency has no decimals (NEO): an invoice then asks for a whole number, rounded up.</summary>
     public bool WholeUnits { get; init; }
-    /// <summary>Why a token from <c>{CHAIN}_TOKENS</c> takes no invoices: its decimals differ from the chain's, or the chain has not confirmed them.</summary>
+    /// <summary>Why a token whose contract a setting named (<c>{CHAIN}_TOKENS</c> or <c>{CHAIN}_{CURRENCY}_CONTRACT</c>) takes no invoices: its decimals differ from the chain's, or the chain has not confirmed them.</summary>
     public string? TokenProblem { get; init; }
     public AddressViewModel[] Addresses { get; init; } = [];
 

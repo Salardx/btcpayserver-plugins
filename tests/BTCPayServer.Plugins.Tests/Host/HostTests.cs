@@ -204,7 +204,7 @@ public class HostTests
                 new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoPool) } });
             await api.UpdateStorePaymentMethod(store.Id, "GAS-NEOX",
                 new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoXPool) } });
-            // NEO and the configured tokens take the same addresses: each payment method keeps its own reservations.
+            // NEO and the configured tokens take the same addresses as GAS: a reservation holds across the chain's currencies.
             await api.UpdateStorePaymentMethod(store.Id, "NEO-NEO",
                 new UpdatePaymentMethodRequest { Enabled = true, Config = new JObject { ["addresses"] = new JArray(NeoPool) } });
             await api.UpdateStorePaymentMethod(store.Id, "TKN-NEO",

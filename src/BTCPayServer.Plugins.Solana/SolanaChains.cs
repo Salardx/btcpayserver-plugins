@@ -14,8 +14,8 @@ namespace BTCPayServer.Plugins.Solana;
 public static class SolanaChains
 {
     /// <summary>
-    /// SOL is quoted in USD on Coinbase, which answers from anywhere (Binance refuses US addresses, and BTCPay's Kraken
-    /// source reads a fixed list of pairs without SOL); the dollar tokens are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).
+    /// SOL is quoted in USD on Coinbase, which answers from anywhere (Binance refuses US addresses); the dollar tokens
+    /// are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).
     /// </summary>
     internal static readonly string[] SolRateRules = DefaultRateRules.ThroughBitcoin("SOL", "coinbasepro(SOL_USD)");
 

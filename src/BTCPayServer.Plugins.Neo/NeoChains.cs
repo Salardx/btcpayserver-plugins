@@ -75,6 +75,7 @@ public static class NeoChains
         CryptoImagePath = Image,
         BlockTimeSeconds = 15,
         FinalityBlocks = 0,
+        TokensBySetting = true,
         PaymentMethods =
         [
             new PaymentMethodDefinition
@@ -127,6 +128,7 @@ public static class NeoChains
         CryptoImagePath = Image,
         BlockTimeSeconds = 5,
         FinalityBlocks = 0,
+        TokensBySetting = true,
         PaymentMethods =
         [
             new PaymentMethodDefinition

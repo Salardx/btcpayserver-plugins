@@ -15,8 +15,8 @@ namespace BTCPayServer.Plugins.Avalanche;
 public static class AvalancheChains
 {
     /// <summary>
-    /// AVAX is quoted in USD on Coinbase, which answers from anywhere (Binance refuses US addresses, and BTCPay's Kraken
-    /// source reads a fixed list of pairs without AVAX); the dollar tokens are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).
+    /// AVAX is quoted in USD on Coinbase, which answers from anywhere (Binance refuses US addresses); the dollar tokens
+    /// are quoted on Kraken; every other currency goes through BTC (<see cref="DefaultRateRules"/>).
     /// </summary>
     internal static readonly string[] AvaxRateRules = DefaultRateRules.ThroughBitcoin("AVAX", "coinbasepro(AVAX_USD)");
 
