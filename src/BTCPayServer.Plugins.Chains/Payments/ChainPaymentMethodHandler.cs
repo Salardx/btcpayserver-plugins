@@ -65,10 +65,11 @@ public class ChainPaymentMethodHandler<TPlugin>(
         }
         else
         {
+            // The claim is marked with the newest block the server knows of: only a transfer in a later block pays this invoice.
             address = await allocator.Allocate(Chain, PaymentMethodId, context.Store.Id, context.InvoiceEntity.Id, config.Addresses,
-                          context.InvoiceEntity.InvoiceTime, context.InvoiceEntity.MonitoringExpiration)
+                          context.InvoiceEntity.InvoiceTime, context.InvoiceEntity.MonitoringExpiration, rpc.NewestBlockSeen(Chain.Id))
                       ?? throw new PaymentMethodUnavailableException(
-                          $"Every {Method.DisplayName} address of this store is reserved by an open invoice. Add addresses, or wait for one to free up.");
+                          $"Every {Method.DisplayName} address of this store is held by an open invoice or rests after a payment. Add addresses, or wait for one to free up.");
         }
         context.Prompt.Destination = address;
         context.Prompt.PaymentMethodFee = 0;

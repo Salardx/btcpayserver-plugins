@@ -109,6 +109,8 @@ public class ArcTests
         node.AddLogs(out _, Payer, Stranger, Coin("9"), (ArcChains.UsdcTransferLog, Payer, Stranger, Coin("9")));
         var last = node.AddBlock();
 
+        // A node says which chain it is on before anything is read from it; the requests counted below are the scan's own.
+        await client.VerifyNetworkAsync(CancellationToken.None);
         var before = node.Requests;
         var range = await client.ScanRangeAsync((uint)first, (uint)last, new HashSet<string> { Shop }, chain.TokenHashes(), CancellationToken.None);
 
@@ -144,9 +146,12 @@ public class ArcTests
     {
         await using var node = new FakeEvmNode(chainId: 5042002) { AnswersLogRanges = true };
         var chain = ArcChains.Network(mainnet: false) with { JsonRpcUris = [node.Url] };
+        var client = Client(chain);
+        // The node has said which chain it is on; the one call counted below is the scan's.
+        await client.VerifyNetworkAsync(CancellationToken.None);
         var before = node.Requests;
 
-        var range = await Client(chain).ScanRangeAsync((uint)node.Tip - 5, (uint)node.Tip, new HashSet<string>(), chain.TokenHashes(), CancellationToken.None);
+        var range = await client.ScanRangeAsync((uint)node.Tip - 5, (uint)node.Tip, new HashSet<string>(), chain.TokenHashes(), CancellationToken.None);
 
         Assert.Empty(range.Transfers);
         Assert.True(range.ToTime > 0);

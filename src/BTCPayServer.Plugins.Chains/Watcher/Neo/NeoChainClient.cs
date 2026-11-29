@@ -8,19 +8,31 @@ namespace NeoPaymentWatcher.Neo;
 /// <summary>Neo N3 over JSON-RPC: <c>getblock</c> plus one <c>getapplicationlog</c> per transaction, read by <see cref="TransferParser"/>.</summary>
 public sealed class NeoChainClient(ChainProfile chain, ILogger<NeoChainClient> logger) : IChainClient
 {
-    readonly JsonRpcClient rpc = new(chain.RpcUrls, logger);
+    readonly JsonRpcClient rpc = new(chain.RpcUrls, logger, NetworkCheck(chain));
 
     public ChainProfile Chain { get; } = chain;
 
-    public async Task VerifyNetworkAsync(CancellationToken ct)
+    /// <summary>
+    /// Asks the node in use which network it is on, now. Every node of the client is asked the same before anything
+    /// else is asked of it, and again once a minute while it is in use (the check given to <see cref="JsonRpcClient"/>),
+    /// so a call that moves on from a node that fails never reaches a node of another network.
+    /// </summary>
+    public Task VerifyNetworkAsync(CancellationToken ct) => rpc.CheckNowAsync(ct);
+
+    /// <summary>The check each node has to pass: its network's number is this chain's. Addresses and the contracts of GAS and NEO are the same on every Neo N3 network.</summary>
+    static Func<JsonRpcClient, int, CancellationToken, Task<string?>> NetworkCheck(ChainProfile chain) => async (node, endpoint, ct) =>
     {
-        var magic = (await rpc.CallAsync("getversion", [], ct)).GetProperty("protocol").GetProperty("network").GetUInt32();
-        if (magic != Chain.NetworkMagic)
-            throw new InvalidOperationException($"The RPC node is on network {magic}, but Watcher:Network is '{Chain.Network}' ({Chain.NetworkMagic}).");
-    }
+        var magic = (await node.CallEndpointAsync(endpoint, "getversion", [], ct)).GetProperty("protocol").GetProperty("network").GetUInt32();
+        return magic == chain.NetworkMagic ? null : $"The RPC node is on network {magic}, but this server expects {chain.DisplayName} {chain.Network} (network {chain.NetworkMagic}).";
+    };
 
     public async Task<uint> GetTipAsync(CancellationToken ct) =>
         (await rpc.CallAsync("getblockcount", [], ct)).GetUInt32() - 1;
+
+    public async Task<long?> GetBlockTimeAsync(uint index, CancellationToken ct) =>
+        (await rpc.CallAsync("getblock", [index, true], ct)).GetProperty("time").GetInt64();
+
+    public bool UseAnotherNode() => rpc.PreferNext();
 
     public async Task<ScannedBlock> ScanBlockAsync(uint index, IReadOnlySet<string> watchedKeys, IReadOnlySet<string> tokenHashes, CancellationToken ct)
     {

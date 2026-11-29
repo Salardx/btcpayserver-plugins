@@ -20,7 +20,7 @@
 <div class="row">
     <div class="col-md-8">
         <p class="mb-0">
-            Payments go straight to these @Model.ChainDisplayName addresses, which only you control. Each open invoice reserves one address until it is paid or expires, so list several.
+            Payments go straight to these @Model.ChainDisplayName addresses, which only you control. Each invoice holds one address while it can still be paid and for fifteen minutes after its last payment, so list several.
         </p>
         @if (Model.WholeUnits)
         {
@@ -50,7 +50,7 @@
                 <thead>
                 <tr>
                     <th>Address</th>
-                    <th><span data-bs-toggle="tooltip" data-bs-placement="top" title="An address is reserved while an invoice using it can still be paid.">Free or reserved? <vc:icon symbol="info" /></span></th>
+                    <th><span data-bs-toggle="tooltip" data-bs-placement="top" title="An address is reserved while an invoice using it can still be paid, and for fifteen minutes after that invoice's last payment.">Free or reserved? <vc:icon symbol="info" /></span></th>
                     <th class="actions-col" permission="@Policies.CanModifyStoreSettings">Actions</th>
                 </tr>
                 </thead>

@@ -27,6 +27,12 @@ internal sealed class FakeEvmNode : FakeJsonRpcNode
     /// <summary>Answers eth_call: the contract and the call data in, the return data out; null reverts.</summary>
     public Func<string, string, string?>? Call { get; set; }
 
+    /// <summary>
+    /// How far the time of the blocks added from now on is from this machine's clock: a chain whose clock runs
+    /// ahead of the server's or behind it, or, far in the past, the old newest block of a node that is behind its chain.
+    /// </summary>
+    public TimeSpan ClockOffset { get; set; }
+
     public FakeEvmNode(long chainId = 12227332, int initialHeight = 100)
     {
         ChainId = chainId;
@@ -152,7 +158,7 @@ internal sealed class FakeEvmNode : FakeJsonRpcNode
         ["number"] = EvmHex.Quantity((ulong)index),
         ["hash"] = hash,
         ["parentHash"] = index == 0 ? Hash("evm-genesis") : blocks[index - 1]["hash"],
-        ["timestamp"] = EvmHex.Quantity((ulong)DateTimeOffset.UtcNow.ToUnixTimeSeconds()),
+        ["timestamp"] = EvmHex.Quantity((ulong)(DateTimeOffset.UtcNow + ClockOffset).ToUnixTimeSeconds()),
         ["transactions"] = transactions,
     };
 

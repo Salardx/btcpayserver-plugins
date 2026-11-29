@@ -89,6 +89,14 @@ public sealed record ChainDefinition
     public bool MatchesByReference => IsSolana;
     public string AddressPlaceholder => IsEvm ? "0x..." : IsNear ? "shop.near" : IsSolana ? "Wallet address" : "N...";
 
+    /// <summary>
+    /// How many blocks the listener's position may be away from the node's newest block and still count as in step
+    /// with it: ten minutes of blocks at the pace <see cref="BlockTimeSeconds"/> names, and the blocks the listener
+    /// stays behind on purpose. Behind by more, the listener is catching up; ahead by more, the node is behind the
+    /// chain or the position was written for another chain. Either way no invoice is offered until the two meet.
+    /// </summary>
+    public long SyncTolerance => (long)Math.Max(1, TimeSpan.FromMinutes(10).TotalSeconds / BlockTimeSeconds) + FinalityBlocks;
+
     public PaymentMethodId PaymentMethodId(PaymentMethodDefinition method) => new($"{method.Currency}-{Id}");
 
     public PaymentMethodDefinition? FindByToken(string tokenHash) =>

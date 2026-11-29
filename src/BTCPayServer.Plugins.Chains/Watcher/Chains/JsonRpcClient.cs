@@ -13,15 +13,84 @@ public sealed class JsonRpcException(string method, int code, string? message, s
     public string? Cause { get; } = cause;
 }
 
-/// <summary>Plain JSON-RPC 2.0 over HTTP. A failed call is retried on the next configured endpoint, and the one that worked is preferred afterwards.</summary>
-public sealed class JsonRpcClient(string[] urls, ILogger logger)
+/// <summary>
+/// Plain JSON-RPC 2.0 over HTTP. A failed call is retried on the next configured endpoint, and the one that worked is
+/// preferred afterwards. A client may give a check that every endpoint has to pass before it is asked anything else,
+/// and again once a minute while it is in use: which network it is on. An endpoint that fails the check is passed
+/// over like one that does not answer, so a call never moves on to a node of another network.
+/// </summary>
+/// <param name="endpointCheck">
+/// The check, put to one endpoint through <see cref="CallEndpointAsync"/>: null when the endpoint passes, else the
+/// reason it is refused. It throws when the endpoint does not answer.
+/// </param>
+public sealed class JsonRpcClient(string[] urls, ILogger logger, Func<JsonRpcClient, int, CancellationToken, Task<string?>>? endpointCheck = null)
 {
+    /// <summary>How long a passed check stands before the endpoint is checked again.</summary>
+    static readonly long CheckStandsMs = (long)TimeSpan.FromMinutes(1).TotalMilliseconds;
+
     readonly HttpClient http = new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
     {
         Timeout = TimeSpan.FromSeconds(20),
     };
 
+    /// <summary>Per endpoint: when it last passed its check, in milliseconds of the machine's uptime; 0 while it has not.</summary>
+    readonly long[] passedAt = new long[urls.Length];
+
     int preferred;
+
+    /// <summary>
+    /// Makes the next configured endpoint the one that is asked first, for a caller that knows what a single call
+    /// cannot show: an endpoint that answers every call and has stopped following its chain. False when there is
+    /// no other endpoint to turn to.
+    /// </summary>
+    public bool PreferNext()
+    {
+        if (urls.Length < 2)
+            return false;
+        Volatile.Write(ref preferred, (Volatile.Read(ref preferred) + 1) % urls.Length);
+        return true;
+    }
+
+    /// <summary>One endpoint asked on its own: unchecked, and with no other endpoint after it. It is what a check asks with.</summary>
+    public Task<JsonElement> CallEndpointAsync(int endpoint, string method, object?[] parameters, CancellationToken ct) =>
+        CallOnceAsync(urls[endpoint], method, parameters, ct);
+
+    /// <summary>
+    /// Puts the check to the endpoint that is asked first, now, whatever it said before. One that fails is passed
+    /// over for the next, which is asked first from then on. Throws when none passes: with the refusal of an
+    /// endpoint that answered, before the failure of one that did not. A client without a check has nothing to ask.
+    /// </summary>
+    public async Task CheckNowAsync(CancellationToken ct)
+    {
+        if (endpointCheck is null)
+            return;
+        string? refusal = null;
+        Exception? unanswered = null;
+        var start = Volatile.Read(ref preferred);
+        for (var attempt = 0; attempt < urls.Length; attempt++)
+        {
+            var index = (start + attempt) % urls.Length;
+            try
+            {
+                if (await PutCheckAsync(index, ct) is not { } refused)
+                {
+                    if (attempt > 0)
+                        Interlocked.CompareExchange(ref preferred, index, start);
+                    return;
+                }
+                refusal ??= refused;
+                logger.LogWarning("RPC endpoint {Host} is not used: {Reason}", Host(urls[index]), refused);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                unanswered ??= ex;
+                logger.LogWarning("RPC endpoint {Host} did not answer its check: {Error}", Host(urls[index]), ex.Message);
+            }
+        }
+        throw refusal is not null
+            ? new InvalidOperationException(refusal)
+            : new InvalidOperationException($"No RPC endpoint answered its check: {unanswered?.GetBaseException().Message}", unanswered);
+    }
 
     public Task<JsonElement> CallAsync(string method, object?[] parameters, CancellationToken ct) => CallAsync(method, (object)parameters, ct);
 
@@ -29,13 +98,15 @@ public sealed class JsonRpcClient(string[] urls, ILogger logger)
     public async Task<JsonElement> CallAsync(string method, object parameters, CancellationToken ct)
     {
         Exception? lastError = null;
+        var start = Volatile.Read(ref preferred);
         for (var attempt = 0; attempt < urls.Length; attempt++)
         {
-            var index = (preferred + attempt) % urls.Length;
+            var index = (start + attempt) % urls.Length;
             try
             {
+                await EnsureCheckedAsync(index, ct);
                 var result = await CallOnceAsync(urls[index], method, parameters, ct);
-                preferred = index;
+                Prefer(index, attempt, start);
                 return result;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -55,13 +126,15 @@ public sealed class JsonRpcClient(string[] urls, ILogger logger)
     public async Task<JsonElement[]> CallBatchAsync(IReadOnlyList<(string Method, object?[] Parameters)> calls, CancellationToken ct, bool tolerant = false)
     {
         Exception? lastError = null;
+        var start = Volatile.Read(ref preferred);
         for (var attempt = 0; attempt < urls.Length; attempt++)
         {
-            var index = (preferred + attempt) % urls.Length;
+            var index = (start + attempt) % urls.Length;
             try
             {
+                await EnsureCheckedAsync(index, ct);
                 var results = await BatchOnceAsync(urls[index], calls, tolerant, ct);
-                preferred = index;
+                Prefer(index, attempt, start);
                 return results;
             }
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -71,6 +144,46 @@ public sealed class JsonRpcClient(string[] urls, ILogger logger)
             }
         }
         throw new InvalidOperationException($"All RPC endpoints failed for a batch of {calls[^1].Method}.", lastError);
+    }
+
+    /// <summary>
+    /// The endpoint that answered is asked first from now on. Only a call that had to move on says so, and only if
+    /// the preference is still the one it started from: a call that was answered where it started, or one that was
+    /// on its way while the client was turned to the next endpoint (<see cref="PreferNext"/>), must not undo that turn.
+    /// </summary>
+    void Prefer(int index, int attempt, int start)
+    {
+        if (attempt > 0)
+            Interlocked.CompareExchange(ref preferred, index, start);
+    }
+
+    /// <summary>Before an endpoint is asked anything: it has passed its check within the last minute, or it passes it now.</summary>
+    async Task EnsureCheckedAsync(int index, CancellationToken ct)
+    {
+        if (endpointCheck is null)
+            return;
+        var at = Volatile.Read(ref passedAt[index]);
+        if (at != 0 && Environment.TickCount64 - at < CheckStandsMs)
+            return;
+        if (await PutCheckAsync(index, ct) is { } refused)
+            throw new InvalidOperationException(refused);
+    }
+
+    /// <summary>Puts the check to one endpoint and keeps the outcome. Null when it passed, else the reason it is refused; throws when it did not answer.</summary>
+    async Task<string?> PutCheckAsync(int index, CancellationToken ct)
+    {
+        string? refused;
+        try
+        {
+            refused = await endpointCheck!(this, index, ct);
+        }
+        catch
+        {
+            Volatile.Write(ref passedAt[index], 0);
+            throw;
+        }
+        Volatile.Write(ref passedAt[index], refused is null ? Math.Max(1, Environment.TickCount64) : 0);
+        return refused;
     }
 
     /// <summary>The JSON-RPC error behind a failed call, if that is what it was, wherever it sits in the chain of causes.</summary>
@@ -100,7 +213,7 @@ public sealed class JsonRpcClient(string[] urls, ILogger logger)
         }
         catch (JsonException) when (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).");
+            throw new HttpRequestException($"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).", null, response.StatusCode);
         }
         using (document)
         {
@@ -124,7 +237,7 @@ public sealed class JsonRpcClient(string[] urls, ILogger logger)
         }
         catch (JsonException) when (!response.IsSuccessStatusCode)
         {
-            throw new HttpRequestException($"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).");
+            throw new HttpRequestException($"Response status code does not indicate success: {(int)response.StatusCode} ({response.ReasonPhrase}).", null, response.StatusCode);
         }
         using (document)
         {

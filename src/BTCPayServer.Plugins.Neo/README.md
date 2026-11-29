@@ -4,7 +4,7 @@ Accept GAS, NEO, bNEO and NEP-17 tokens on Neo N3, and GAS and ERC-20 tokens on 
 
 This page is for the merchant or administrator who sets the plugin up. How it works inside is in the [repository README](../../README.md).
 
-**Status: pre-release 0.2.0.** It needs BTCPay Server 2.4.7 or later. On every change, CI takes invoices from creation to settlement inside a real BTCPay Server against test nodes. The plugin has not yet carried a merchant's traffic, so start with small amounts.
+**Status: pre-release 0.2.1.** It needs BTCPay Server 2.4.7 or later. On every change, CI takes invoices from creation to settlement inside a real BTCPay Server against test nodes. The plugin has not yet carried a merchant's traffic, so start with small amounts.
 
 ## What you need
 
@@ -52,14 +52,15 @@ Repeat this for each currency you want to accept. The same Neo N3 addresses can 
 
 The plugin knows who paid by where the money arrived. So every invoice that can still be paid holds one of your addresses for itself, and the customer has nothing to type besides the amount.
 
-- An invoice paid in full before it expires gives its address back at once. So does one you mark as settled or invalid.
+- An invoice paid in full before it expires keeps its address for fifteen minutes after its last payment and then gives it back. In that time a second transfer the same customer sends by mistake cannot become the payment of somebody else's invoice.
+- An invoice you mark as settled or invalid gives its address back at once, unless it received a payment in the last fifteen minutes.
 - Any other invoice keeps its address until BTCPay Server stops watching it, and fifteen minutes longer. BTCPay Server watches an invoice until it expires (15 minutes by default) and then for the time in the store's **Settings**, section **Payment**, under "Payment invalid if transactions fails to confirm … after invoice expiration". That time is 1,440 minutes, one day, by default.
 
-With these defaults an unpaid invoice holds an address for about a day and half an hour, whether or not anyone opened its checkout. List more addresses than the invoices your store creates in its busiest 24 hours. Addresses you do not use cost nothing.
+With these defaults an unpaid invoice holds an address for about a day and half an hour, whether or not anyone opened its checkout, and a paid one for a quarter of an hour after it was paid. A store with a single address can therefore take one invoice at a time, and after a paid one the next no sooner than a quarter of an hour later. List more addresses than the invoices your store creates in its busiest 24 hours. Addresses you do not use cost nothing.
 
 You need fewer addresses if you shorten that setting; ten minutes is its minimum. It applies to every payment method of the store. It is the same time that lets a Bitcoin payment confirm, so think twice before shortening it in a store that also takes Bitcoin.
 
-When no address is free, a new invoice is created without that payment method, and the **Events** on the invoice's page say: "GAS-NEO: Payment method unavailable (Every GAS on Neo N3 address of this store is reserved by an open invoice. Add addresses, or wait for one to free up.)". If it was the invoice's only payment method, BTCPay Server refuses the invoice with "Error retrieving a matching payment method or rate.". The table on the payment method's page shows which addresses are free and which are reserved right now.
+When no address is free, a new invoice is created without that payment method, and the **Events** on the invoice's page say: "GAS-NEO: Payment method unavailable (Every GAS on Neo N3 address of this store is held by an open invoice or rests after a payment. Add addresses, or wait for one to free up.)". If it was the invoice's only payment method, BTCPay Server refuses the invoice with "Error retrieving a matching payment method or rate.". The table on the payment method's page shows which addresses are free and which are reserved right now.
 
 Where the addresses come from:
 
@@ -88,8 +89,9 @@ Try your checkout with the wallets your customers use. If they do not read the l
 
 - **Paid in part.** The invoice stays open until it expires, and a second transfer to the same address completes it.
 - **Paid too much.** The surplus counts when the transfer finds the invoice still open. Once an invoice is settled, a further transfer to its address is not added to it.
+- **Paid twice.** Once an invoice is settled, its address rests for fifteen minutes from the last payment: no other invoice takes it, and a second transfer sent by mistake is recorded nowhere. The money is at your address: return it to the customer yourself.
 - **Paid late.** A payment that arrives after the invoice has expired, but while BTCPay Server still watches it (see [How many addresses](#how-many-addresses)) or in the fifteen minutes after, is recorded on the invoice. If it covers the amount, BTCPay Server keeps the invoice as expired and marks it as paid late; it does not settle it by itself.
-- **Paid after that, or paid again after the invoice was settled.** The transfer no longer belongs to that invoice. If a newer invoice holds the address in that currency by then, the transfer is booked on the newer invoice, although another customer sent it. If no invoice holds the address, the transfer is not recorded at all. Either way the money is at your address, in your wallet: settle such a case with the customers yourself.
+- **Paid later than that.** The transfer no longer belongs to that invoice. If a newer invoice holds the address in that currency by then, the transfer is booked on the newer invoice, although another customer sent it. If no invoice holds the address, the transfer is not recorded at all. Either way the money is at your address, in your wallet: settle such a case with the customers yourself.
 
 ## NEO comes in whole units
 
@@ -126,20 +128,21 @@ On the Neo N3 testnet, `BTCPAY_NEO_BNEO_CONTRACT` names the bNEO contract to use
 
 ## Your own node
 
-By default the plugin reads two public nodes per chain and moves to the other when one fails. To use a node of your own, open **Server Settings → Neo N3** (or **Neo X**), enter its **JSON-RPC URL** and save. The same can be set as `BTCPAY_NEO_JSONRPC_URI` or `BTCPAY_NEOX_JSONRPC_URI`; a URL saved on the page comes first. An empty field means the default: the public nodes, or the URL from that variable when it is set.
+By default the plugin reads two public nodes per chain. It moves to the other when a call to one fails, and also when one keeps answering but has stopped following its chain: its newest block has stayed the same for two minutes. To use a node of your own, open **Server Settings → Neo N3** (or **Neo X**), enter its **JSON-RPC URL** and save. The same can be set as `BTCPAY_NEO_JSONRPC_URI` or `BTCPAY_NEOX_JSONRPC_URI`; a URL saved on the page comes first. An empty field means the default: the public nodes, or the URL from that variable when it is set.
 
 - A URL of your own replaces the public nodes. There is then no second node to fall back on.
 - A Neo N3 node must answer `getapplicationlog`, which the ApplicationLogs plugin of neo-cli provides. That is where transfers are read.
-- Enter a node of the right network: a mainnet node on a mainnet server. While a node of another network is set, the store page shows "Node problem: …" and new invoices leave Neo out, but the plugin still reads that node: a transfer on that network to an address an open invoice holds would be recorded as a payment. Correct the URL at once. Then read the status line: "Last block scanned" must not stay above "chain tip". If it does, see [When something is not right](#when-something-is-not-right).
-- Blocks are read only while an invoice can still be paid. With none open, the plugin only follows the number of the newest block.
+- Enter a node of the right network: a mainnet node on a mainnet server. The plugin asks a node which network it is on before it reads it. While a node of another network is set, the store page shows "Node problem: …", new invoices leave Neo out, and nothing is read from that node: no payment is recorded and the plugin keeps its place in the chain. Once the URL is corrected, it goes on from where it stopped.
+- Blocks are read only while an invoice can still be paid. With none open, the plugin only follows the number of the newest block and asks the node, once a minute, which network it is on.
 
 ## Keeping an eye on it
 
 - The status line on each payment method's page shows the last block scanned and the chain's newest block, while the node answers and the plugin is in step with it.
 - When a Neo node cannot be reached, server administrators see it in the box "Your nodes are syncing …" that BTCPay Server shows at the bottom right of its pages.
-- While the node cannot be reached, or the plugin is too far behind the chain (more than 40 blocks on Neo N3, 120 on Neo X), new invoices are created without the Neo payment methods. Their Events say "Payment method unavailable (The Neo N3 node is not available or the listener is behind.)".
+- While the node cannot be reached, is on another network, or stands more than about ten minutes of blocks away from the plugin's place in the chain, new invoices are created without the Neo payment methods. Their Events say "Payment method unavailable (The Neo N3 node is not available or the listener is behind.)".
 - Invoices that are already open are not lost when the plugin catches up in time. It goes on from the block where it stopped, and a payment made in the meantime is recorded if BTCPay Server still watches its invoice by then. If the invoice expired first, it shows as paid late although the customer paid in time: check the transaction in the explorer and settle the invoice by hand.
-- Keep the server's clock right. A transfer in a block older than its invoice is ignored, so a clock that runs ahead can make the plugin overlook a payment made right after the invoice was created.
+- A node that answers but has stopped following its chain does not show in BTCPay Server's box, and invoices are still offered. The plugin notices it when the node's newest block has stayed the same for two minutes. With the built-in nodes it then moves to the other one. With a node of your own it can only say so in the server log ("… the node's newest block, …, has been the same for … minutes"); payments made meanwhile are read once the node follows its chain again, if BTCPay Server still watches their invoices by then.
+- Keep the server's clock right to within five minutes. To tell an invoice's payment from an older transfer to the same address, the plugin asks two things of a transfer: its block must be newer than the newest block the server knew of when the invoice took its address, and by the block's time it must not be more than five minutes older than the invoice. On a server whose clock runs further ahead than that, a payment made right after the invoice was created is overlooked. The end of an invoice's payment window, the fifteen minutes an address rests and the check that a node is up to date compare the server's clock with times from the chain too.
 
 ## Security
 
@@ -152,14 +155,14 @@ By default the plugin reads two public nodes per chain and moves to the other wh
 - Look at the address list on each payment method's page from time to time and compare it with your wallet. Every address there must be yours.
 - Check that money arrives where you expect it. Each payment on an invoice names the address that received it.
 
-**What to guard: the node.** The plugin believes what its node reports, so a node that lies could make an unpaid invoice look paid. Only server administrators can change the node. For real money, use a node you trust over HTTPS. Of the two built-in Neo N3 nodes, the second (`http://seed1.neo.org:10332` on mainnet) is reached over plain HTTP; the plugin turns to it when a call to the first fails, and stays with it until it fails in turn.
+**What to guard: the node.** The plugin believes what its node reports, so a node that lies could make an unpaid invoice look paid. Only server administrators can change the node. The built-in nodes are reached over HTTPS. If you set a node of your own, use one you trust, over HTTPS unless it runs on the server itself.
 
 **Two rules for the addresses.**
 
 - Use them for this store only. Any transfer to an address that an open invoice holds, in a currency that invoice offers, counts toward it, whoever sent it. A top-up of your own would be booked as a customer's payment.
 - Do not list the same address on two BTCPay Servers. Each would hand it out without knowing of the other.
 
-**What does not count as a payment.** A failed transaction. A "Transfer" announced by a contract other than GAS, NEO, bNEO or a token you named. A transfer from an address to itself. A transfer in a block older than the invoice. On Neo N3, newly created tokens, such as the GAS that the network pays to an address for the NEO it holds: nobody sent it, so it settles nothing. (On Neo X a token minted straight to your address does count.)
+**What does not count as a payment.** A failed transaction. A "Transfer" announced by a contract other than GAS, NEO, bNEO or a token you named. A transfer from an address to itself. A transfer from before the invoice took its address: one in a block the server knew of by then, or in a block more than five minutes older than the invoice. On Neo N3, newly created tokens, such as the GAS that the network pays to an address for the NEO it holds: nobody sent it, so it settles nothing. (On Neo X a token minted straight to your address does count.)
 
 ## Limits
 
@@ -177,10 +180,10 @@ By default the plugin reads two public nodes per chain and moves to the other wh
 | "Address 1 is not a valid Neo N3 address." | A typing error, or an address of the other chain. | Neo N3 addresses start with `N`; Neo X addresses start with `0x` and go under **GAS on Neo X**. |
 | "Duplicate address: …" | The list you pasted names an address twice. | Remove the repeat. |
 | "No new addresses were added." | Every address you entered is in the list already. | Nothing. |
-| A new invoice does not offer Neo. | The Events on the invoice's page give the reason: every address is reserved, the node cannot be reached or the plugin is behind, or a token's decimals are not confirmed. | Add addresses, or see [Your own node](#your-own-node). |
+| A new invoice does not offer Neo. | The Events on the invoice's page give the reason: every address is reserved or rests after a payment, the node is not available or the plugin is behind, or a token's decimals are not confirmed. | Add addresses, or see [Your own node](#your-own-node). |
 | "Node problem: …" on the store page. | The node does not answer, or it is on another network. | Check the JSON-RPC URL on the server page, or clear it to return to the default. |
 | "The chain is not being scanned yet." | No store had an address until now, or the node answers but the plugin is far behind it: it is catching up after an outage, or a Neo N3 node of your own lacks ApplicationLogs. | Wait a minute. If it stays, look in the server log for "scan interrupted" and check the node. |
-| "Last block scanned" stays well above "chain tip". | The plugin followed a node of another network and is now ahead of your chain. It reads nothing until the chain reaches that number, and records no payment meanwhile. (A node of your own that is still syncing shows the same for a while and catches up by itself.) | Stop BTCPay Server, delete the row `Chains.NEO.Listener` (for Neo X: `Chains.NEOX.Listener`) from the `Settings` table of its database, and start it again. The plugin then starts at the newest block; settle by hand the invoices paid since the wrong URL was set. |
+| "Node problem: The listener stands at block …, past the node's newest block, …" | The plugin's place in the chain is ahead of the node. Either the node is behind its chain and still catching up, or the place was saved by version 0.2.0 or earlier while a node of another network was set, or before the chain itself was started anew, as a test network can be. New invoices leave Neo out meanwhile. | A node that is catching up clears it by itself, and with the built-in nodes the plugin asks the other one meanwhile. When the node is up to date, the plugin sees that its place is the wrong one, starts again at the newest block and says so in the server log; settle by hand the invoices paid before that. It tells an up-to-date node by the time of its newest block, so the server's clock must be right to within five minutes. |
 | The customer paid, but the invoice is not settled. | Open the transaction in the explorer. Was it sent to the address on the invoice, in a currency the invoice offers, and before BTCPay Server stopped watching? On Neo X, did a contract send it? | Check first that the transaction is not listed on another invoice. If it is not, and the money is at your address, mark the invoice as settled in BTCPay Server yourself. |
 | An invoice finds no price for GAS or NEO. | The price source does not answer your server, or the store uses a rate script of its own. | Name a source, or price GAS and NEO, under the store's **Settings → Rates**. |
 

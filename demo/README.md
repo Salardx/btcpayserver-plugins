@@ -12,8 +12,11 @@ DEMO_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres" dotnet run --project 
 # 2. in another shell: pay an invoice and record it
 cd demo && npm ci && npx playwright install chromium
 NEAR_SHOP=shop.testnet NEAR_PAYER_ID=payer.testnet NEAR_PAYER_KEY=ed25519:... node record.mjs
-# add NEAR_USDC=3e2210e1184b45b64c8a434c0a7e7b23cc04ea7eb7a6c3c32520d03d4afcb8af for a second invoice in USDC (the payer needs test USDC from https://faucet.circle.com)
+# add NEAR_USDC=3e2210e1184b45b64c8a434c0a7e7b23cc04ea7eb7a6c3c32520d03d4afcb8af for a second invoice in USDC (the payer needs test USDC from https://faucet.circle.com),
+# and name a second account for it: NEAR_SHOP=shop.testnet,second.testnet
 ```
+
+An account rests for a quarter of an hour after a payment before another invoice may take it, so the second invoice needs a second account; with one account the recorder says so and records the NEAR invoice alone.
 
 The recording lands in `demo/out/<time>/`: `demo.webm`, numbered screenshots (store settings, checkout, pay page, paid, invoice details) and `summary.json` with the invoice ids and transaction hashes. The same flow runs in GitHub Actions on demand (the `demo` job), with the accounts taken from repository secrets.
 
@@ -41,7 +44,7 @@ Devnet SOL comes from https://faucet.solana.com, devnet USDC from https://faucet
 
 One recorder for the five, `record-evm.mjs`, with `pay-evm.mjs` as the wallet: it signs and sends a plain transfer of the chain's coin, or a token `transfer`, from a throwaway testnet key (it checks the node's chain id and refuses the well-known mainnets). `EVM_PRESET` picks the plugin and the testnet:
 
-| `EVM_PRESET` | Testnet | First invoice | Second invoice, when the payer holds the token |
+| `EVM_PRESET` | Testnet | First invoice | Second invoice, when the payer holds the token and `EVM_SHOP` names two addresses |
 | --- | --- | --- | --- |
 | `arc` | Arc testnet (chain 5042002) | USDC, the chain's own coin | EURC |
 | `avalanche` | Avalanche Fuji (chain 43113) | AVAX | USDC (Circle's test token) |
@@ -54,8 +57,10 @@ One recorder for the five, `record-evm.mjs`, with `pay-evm.mjs` as the wallet: i
 DEMO_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres" dotnet run --project demo/DemoHost
 
 # 2. pay on the testnet and record it
-EVM_PRESET=arc EVM_SHOP=0x... EVM_PAYER_KEY=0x... node record-evm.mjs
+EVM_PRESET=arc EVM_SHOP=0x...,0x... EVM_PAYER_KEY=0x... node record-evm.mjs
 ```
+
+`EVM_SHOP` names two receiving addresses, separated by a comma: the address of the first invoice rests for a quarter of an hour after its payment, so the second invoice takes the other. With one address the recorder says so and records the first invoice alone.
 
 The recorder pays what the checkout asks for, so on Flare the amount in FLR is the oracle's conversion of the invoice's dollars. `summary.json` carries the explorer links, the rate, and the seconds from the mined transaction to the paid checkout. Test coins: https://faucet.circle.com (USDC and EURC on Arc, USDC on Fuji), https://faucet.flare.network (FLR and FXRP on Coston2), a Fuji faucet for AVAX, a BNB testnet faucet for BNB, https://faucet.iotex.io for IOTX on the IoTeX testnet.
 

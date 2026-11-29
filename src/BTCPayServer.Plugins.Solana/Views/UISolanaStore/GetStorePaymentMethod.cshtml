@@ -28,7 +28,7 @@
         else
         {
             <p class="mb-0">
-                Payments go straight to these Solana wallets, which only you control. With the address-only link each open invoice reserves one address until it is paid or expires, so list several.
+                Payments go straight to these Solana wallets, which only you control. With the address-only link each invoice holds one address while it can still be paid and for fifteen minutes after its last payment, so list several.
             </p>
         }
         @if (Model.TokenProblem is not null)
@@ -59,7 +59,7 @@
                     }
                     else
                     {
-                        <th><span data-bs-toggle="tooltip" data-bs-placement="top" title="An address is reserved while an invoice using it can still be paid.">Free or reserved? <vc:icon symbol="info" /></span></th>
+                        <th><span data-bs-toggle="tooltip" data-bs-placement="top" title="An address is reserved while an invoice using it can still be paid, and for fifteen minutes after that invoice's last payment.">Free or reserved? <vc:icon symbol="info" /></span></th>
                     }
                     <th class="actions-col" permission="@Policies.CanModifyStoreSettings">Actions</th>
                 </tr>

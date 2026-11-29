@@ -5,11 +5,12 @@
 //
 //   BTCPAY_URL, BTCPAY_EMAIL, BTCPAY_PASSWORD   or DEMO_HOST_FILE pointing at DemoHost's demo-host.json (default: ./demo-host.json)
 //   EVM_PRESET                                  which plugin and testnet: bnb (default), arc, avalanche, flare or iotex
-//   EVM_SHOP                                    the address that receives
+//   EVM_SHOP                                    the address that receives; two of them, separated by a comma, for the token invoice too
 //   EVM_PAYER_KEY                               the payer's testnet key, for pay-evm.mjs
 //
 // The second invoice of each preset is in a token; it is left out when the payer holds too little of it, and IoTeX's
-// testnet has no test token, so its preset records the coin invoice alone.
+// testnet has no test token, so its preset records the coin invoice alone. It also needs a second receiving address:
+// after a payment an address rests for a quarter of an hour before another invoice may take it.
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -61,7 +62,10 @@ const hostInfo = existsSync(hostFile) ? JSON.parse(readFileSync(hostFile, "utf8"
 const base = (process.env.BTCPAY_URL ?? hostInfo.url ?? "").replace(/\/$/, "");
 const email = process.env.BTCPAY_EMAIL ?? hostInfo.email;
 const password = process.env.BTCPAY_PASSWORD ?? hostInfo.password;
-const shop = process.env.EVM_SHOP;
+// Each receiving address once, however its letters are cased: an address named twice is still one address.
+const named = (process.env.EVM_SHOP ?? "").split(",").map((address) => address.trim()).filter(Boolean);
+const shops = named.filter((address, index) => named.findIndex((other) => other.toLowerCase() === address.toLowerCase()) === index);
+const shop = shops[0];
 const preset = PRESETS[process.env.EVM_PRESET || "bnb"];
 if (!preset) {
   console.error(`EVM_PRESET must be one of: ${Object.keys(PRESETS).join(", ")}`);
@@ -130,13 +134,16 @@ function payer(args) {
 
 const balances = await payer(["--show", "balances", ...(preset.token ? ["--token", preset.token.contract, "--decimals", preset.token.decimals] : [])]);
 log(`payer ${balances.payer} holds ${balances.coin} ${preset.coin.currency}${preset.token ? ` and ${balances.token} ${preset.token.currency}` : ""}`);
-const withToken = preset.token !== null && Number(balances.token) >= Number(preset.token.amount);
-if (preset.token && !withToken) log(`too little ${preset.token.currency} for the token invoice; recording the ${preset.coin.currency} invoice only`);
+const enoughToken = preset.token !== null && Number(balances.token) >= Number(preset.token.amount);
+if (preset.token && !enoughToken) log(`too little ${preset.token.currency} for the token invoice; recording the ${preset.coin.currency} invoice only`);
+// The address of the first invoice rests for a quarter of an hour after its payment, so the second invoice needs another.
+const withToken = enoughToken && shops.length > 1;
+if (enoughToken && !withToken) log(`EVM_SHOP names one address, and it rests after the first payment; recording the ${preset.coin.currency} invoice only`);
 
 log("creating the store");
 const store = await api("POST", "/api/v1/stores", { name: `${pluginName} demo store` });
-await api("PUT", `/api/v1/stores/${store.id}/payment-methods/${preset.coin.method}`, { enabled: true, config: { addresses: [shop] } });
-if (withToken) await api("PUT", `/api/v1/stores/${store.id}/payment-methods/${preset.token.method}`, { enabled: true, config: { addresses: [shop] } });
+await api("PUT", `/api/v1/stores/${store.id}/payment-methods/${preset.coin.method}`, { enabled: true, config: { addresses: shops } });
+if (withToken) await api("PUT", `/api/v1/stores/${store.id}/payment-methods/${preset.token.method}`, { enabled: true, config: { addresses: shops } });
 
 const steps = [
   { ...preset.coin, payArgs: [] },

@@ -14,16 +14,35 @@ namespace BTCPayServer.Plugins.Chains.Services;
 /// transfer in the wrong currency then finds no invoice instead of somebody else's. An invoice that takes several
 /// currencies of a chain shows the same address for each. On a chain that matches payments by reference (Solana)
 /// the invoice takes the store's address without reserving it and is found by its reference, so any number of open
-/// invoices share the address. Claims live in BTCPay's settings table, per payment method; reserving runs under
-/// one advisory lock per chain.
+/// invoices share the address. A reserved address is not handed on the moment its invoice is paid: it rests for a
+/// while after the invoice's last payment, so that a second transfer the same customer sends by mistake does not
+/// become the payment of the next invoice. And an address carries a mark from the moment an invoice takes it: the
+/// newest block that was there already, so that only a transfer in a later block can pay that invoice. Claims live
+/// in BTCPay's settings table, per payment method; reserving runs under one advisory lock per chain.
 /// </summary>
 public sealed class AddressAllocator(ApplicationDbContextFactory factory)
 {
+    /// <param name="AfterBlock">
+    /// The newest block that was there when the invoice took the address (<see cref="NewestBlockBefore"/>): its
+    /// payment is in a later one. Null on a claim made by reference, which needs no such mark, and on a claim from
+    /// before the mark was stored.
+    /// </param>
     internal sealed record Claim(string StoreId, string InvoiceId, string Address, string Key,
-        DateTimeOffset? CreatedAt = null, DateTimeOffset? MonitoringExpiration = null, string? Reference = null);
+        DateTimeOffset? CreatedAt = null, DateTimeOffset? MonitoringExpiration = null, string? Reference = null, long? AfterBlock = null);
 
     /// <summary>An expired invoice keeps its address a while longer, so a transfer made just before the deadline is still matched before the address is handed on.</summary>
     internal static readonly TimeSpan ReuseGrace = TimeSpan.FromMinutes(15);
+
+    /// <summary>
+    /// How long an address rests after the last payment of the invoice that held it, before another invoice may
+    /// take it. An invoice that is paid, or marked by hand after a payment, needs its address no longer, but its
+    /// customer may send a second transfer minutes later: a wallet that sends twice, a payment in two parts that
+    /// overshoots. While the address rests, that transfer finds no invoice instead of somebody else's. An invoice
+    /// that received nothing and was marked by hand gives its address back at once. The rest is counted from the
+    /// time of the payment's block to the server's clock, so a difference between the two clocks makes it that
+    /// much shorter or longer.
+    /// </summary>
+    internal TimeSpan RestAfterPayment { get; set; } = ReuseGrace;
 
     /// <summary>How long after an invoice can no longer be paid its rows are kept, and how often they are swept.</summary>
     internal static readonly TimeSpan SweepAfter = TimeSpan.FromHours(1);
@@ -38,8 +57,14 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
     static string InvoicePrefix(PaymentMethodId pmi) => $"Chains.{pmi}.Invoice.";
     static string ReferencePrefix(PaymentMethodId pmi) => $"Chains.{pmi}.Reference.";
 
+    /// <summary>
+    /// Reserves one of the addresses for the invoice and returns it; null when every one of them is held. Asking
+    /// again for the same invoice returns the address it has. <paramref name="newestBlockSeen"/> is the newest
+    /// block a node of the chain was last seen to have, if any was: with the listener's checkpoint it makes the
+    /// mark the claim carries (<see cref="NewestBlockBefore"/>).
+    /// </summary>
     public async Task<string?> Allocate(ChainDefinition chain, PaymentMethodId pmi, string storeId, string invoiceId,
-        IEnumerable<string> addresses, DateTimeOffset? createdAt, DateTimeOffset? monitoringExpiration)
+        IEnumerable<string> addresses, DateTimeOffset? createdAt, DateTimeOffset? monitoringExpiration, long? newestBlockSeen)
     {
         ArgumentException.ThrowIfNullOrEmpty(storeId);
         ArgumentException.ThrowIfNullOrEmpty(invoiceId);
@@ -71,19 +96,25 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
 
             var now = DateTimeOffset.UtcNow;
             await Sweep(context, pmi, now);
+            var afterBlock = NewestBlockBefore(chain, await Checkpoint(context, chain), newestBlockSeen);
             var elsewhere = await ClaimsInOtherCurrencies(context, others, candidates.Select(c => c.Key));
             // The address this invoice already has in another currency of the chain comes first, so one invoice shows one address.
             foreach (var (address, key) in candidates.OrderByDescending(c => elsewhere[c.Key].Any(held => held.InvoiceId == invoiceId)))
             {
                 var addressKey = AddressKey(pmi, key);
                 var existing = await context.Settings.AsNoTracking().SingleOrDefaultAsync(s => s.Id == addressKey);
-                if (existing is not null && await IsReserved(context, JsonConvert.DeserializeObject<Claim>(existing.Value)!, now))
+                if (existing is not null && await IsHeld(context, JsonConvert.DeserializeObject<Claim>(existing.Value)!, now))
                     continue;
-                // ... nor is it free while another open invoice holds it in another currency. Asked address by address,
+                // ... nor is it free while another invoice holds it in another currency. Asked address by address,
                 // so a large pool costs no more than the addresses in front of the first free one.
-                if (await AnyReserved(context, elsewhere[key].Where(held => held.InvoiceId != invoiceId), now))
+                if (await AnyHeld(context, elsewhere[key].Where(held => held.InvoiceId != invoiceId), now))
                     continue;
-                var json = JsonConvert.SerializeObject(new Claim(storeId, invoiceId, address, key, createdAt, monitoringExpiration));
+                // The invoice may hold this address in another currency of the chain already. Its customer has known
+                // the address since then, so the earlier mark counts for this currency too.
+                var mark = afterBlock;
+                foreach (var held in elsewhere[key].Where(held => held.InvoiceId == invoiceId))
+                    mark = EarlierMark(mark, held.AfterBlock);
+                var json = JsonConvert.SerializeObject(new Claim(storeId, invoiceId, address, key, createdAt, monitoringExpiration, AfterBlock: mark));
                 await context.Database.ExecuteSqlInterpolatedAsync($"""
                     INSERT INTO "Settings" ("Id", "Value") VALUES ({addressKey}, CAST({json} AS jsonb))
                     ON CONFLICT ("Id") DO UPDATE SET "Value" = EXCLUDED."Value"
@@ -97,6 +128,49 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
             await transaction.CommitAsync();
             return null;
         });
+    }
+
+    /// <summary>
+    /// The newest block that was there for certain before an invoice takes its address. The transfer that pays the
+    /// invoice is made later, so it is in a later block; a transfer in this block or an earlier one is not its
+    /// payment, whenever the listener gets to read it (<see cref="PaymentRecorder.InPaymentWindow"/>). Two things
+    /// say which blocks were there: the listener's checkpoint, every block up to which has been read, and the
+    /// newest block a node was last seen to have, less the blocks the chain may still replace
+    /// (<see cref="ChainDefinition.FinalityBlocks"/>), below which no transfer made from now on can land.
+    /// While the two are in step, as they are whenever an invoice is offered, the higher is the mark. Both are a
+    /// moment old when they are asked, so the mark can be lower than it could be by the blocks made in that moment:
+    /// a transfer in one of those, made seconds before the invoice, still passes for its payment. That is the side
+    /// to err on. A mark that is too high would turn the customer's own payment away, so when the two are further
+    /// apart than a listener and its node are while invoices are offered, one of them is wrong, a checkpoint
+    /// written for another chain or the newest block of a node that is behind or out of place, and the lower is the
+    /// mark. Null when neither is known: the invoice is then matched by its time alone.
+    /// </summary>
+    internal static long? NewestBlockBefore(ChainDefinition chain, long? checkpoint, long? newestBlockSeen)
+    {
+        if (newestBlockSeen is not { } newest)
+            return checkpoint;
+        var settled = newest - chain.FinalityBlocks;
+        if (checkpoint is not { } read)
+            return settled;
+        return ChainPosition.InStep(read, newest, chain.SyncTolerance) ? Math.Max(read, settled) : Math.Min(read, settled);
+    }
+
+    /// <summary>
+    /// The mark of a claim on an address its invoice already holds in another currency of the chain: the earlier of
+    /// the two. A checkout may take its payment methods one by one, and the customer sees the address with the
+    /// first: a transfer in the second currency can be on the chain before that currency's claim is made, and it is
+    /// still this invoice's payment. None when either has none: the invoice is then matched by its time in this
+    /// currency as in the other.
+    /// </summary>
+    internal static long? EarlierMark(long? mark, long? held) =>
+        mark is { } later && held is { } earlier ? Math.Min(later, earlier) : null;
+
+    /// <summary>Where the chain's listener stands, as its row says; null before its first turn.</summary>
+    static async Task<long?> Checkpoint(ApplicationDbContext context, ChainDefinition chain)
+    {
+        var id = ChainStateStore.ListenerStateKey(chain);
+        var row = await context.Settings.AsNoTracking().SingleOrDefaultAsync(s => s.Id == id);
+        return row is null ? null : JsonConvert.DeserializeObject<ListenerState>(row.Value)?.LastBlockIndex;
     }
 
     /// <summary>
@@ -173,15 +247,15 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
         return claims.ToLookup(claim => claim.Key, StringComparer.Ordinal);
     }
 
-    static async Task<bool> AnyReserved(ApplicationDbContext context, IEnumerable<Claim> claims, DateTimeOffset now)
+    async Task<bool> AnyHeld(ApplicationDbContext context, IEnumerable<Claim> claims, DateTimeOffset now)
     {
         foreach (var claim in claims)
-            if (await IsReserved(context, claim, now))
+            if (await IsHeld(context, claim, now))
                 return true;
         return false;
     }
 
-    /// <summary>The addresses of this store's pool that an open invoice holds right now, in any currency of the chain.</summary>
+    /// <summary>The addresses of this store's pool that an invoice holds right now, in any currency of the chain: one that can still be paid, or one whose address rests after its last payment.</summary>
     public async Task<HashSet<string>> GetUsedAddresses(ChainDefinition chain, IEnumerable<string> addresses)
     {
         var keys = new Dictionary<string, string>();
@@ -196,10 +270,10 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
         var ids = keys.Keys.ToArray();
         var rows = await context.Settings.AsNoTracking().Where(s => ids.Contains(s.Id)).ToArrayAsync();
         var now = DateTimeOffset.UtcNow;
-        // One open invoice is enough to call an address used: its other currencies are not asked about then.
+        // One invoice that holds it is enough to call an address used: its other currencies are not asked about then.
         foreach (var claims in rows.GroupBy(row => keys[row.Id], row => JsonConvert.DeserializeObject<Claim>(row.Value)!))
         {
-            if (await AnyReserved(context, claims, now))
+            if (await AnyHeld(context, claims, now))
                 used.Add(claims.Key);
         }
         return used;
@@ -279,6 +353,27 @@ public sealed class AddressAllocator(ApplicationDbContextFactory factory)
             END
             """);
     }
+
+    /// <summary>
+    /// Whether an address is not to be handed to another invoice yet: the invoice that holds it can still be paid,
+    /// or was paid so recently that the address rests. The listener does not ask this: it watches an address only
+    /// while its invoice can still be paid (<see cref="OpenClaims"/>).
+    /// </summary>
+    async Task<bool> IsHeld(ApplicationDbContext context, Claim claim, DateTimeOffset now) =>
+        await IsReserved(context, claim, now) || await Rests(context, claim.InvoiceId, now);
+
+    /// <summary>Whether the invoice received a payment, in any of its currencies, less than <see cref="RestAfterPayment"/> ago.</summary>
+    async Task<bool> Rests(ApplicationDbContext context, string invoiceId, DateTimeOffset now)
+    {
+        if (RestAfterPayment <= TimeSpan.Zero)
+            return false;
+        var paid = await context.Payments.AsNoTracking().Where(p => p.InvoiceDataId == invoiceId).Select(p => p.Created).ToListAsync();
+        return StillRests(paid.Max(), RestAfterPayment, now);
+    }
+
+    /// <summary>An address rests from its invoice's last payment for the given time; an invoice without a payment holds nothing back.</summary>
+    internal static bool StillRests(DateTimeOffset? lastPayment, TimeSpan rest, DateTimeOffset now) =>
+        lastPayment is { } last && last + rest > now;
 
     static async Task<bool> IsReserved(ApplicationDbContext context, Claim claim, DateTimeOffset now)
     {

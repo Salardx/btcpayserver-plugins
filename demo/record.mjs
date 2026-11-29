@@ -4,9 +4,11 @@
 // turns paid, then the invoice's payment list is shown. One page, one video (webm) plus screenshots, under out/.
 //
 //   BTCPAY_URL, BTCPAY_EMAIL, BTCPAY_PASSWORD   or DEMO_HOST_FILE pointing at DemoHost's demo-host.json (default: ./demo-host.json)
-//   NEAR_SHOP                                   the testnet account that receives (must exist)
+//   NEAR_SHOP                                   the testnet account that receives (must exist); two, separated by a comma, with NEAR_USDC
 //   NEAR_PAYER_ID, NEAR_PAYER_KEY               the payer, for pay.mjs
-//   NEAR_USDC                                   optional: the USDC contract on testnet; adds a USDC invoice paid with ft_transfer
+//   NEAR_USDC                                   optional: the USDC contract on testnet; adds a USDC invoice paid with ft_transfer.
+//                                               It needs a second account in NEAR_SHOP: after a payment an account rests for a
+//                                               quarter of an hour before another invoice may take it.
 //   DEMO_NEAR_AMOUNT (0.25), DEMO_USDC_AMOUNT (1)
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
@@ -20,8 +22,11 @@ const hostInfo = existsSync(hostFile) ? JSON.parse(readFileSync(hostFile, "utf8"
 const base = (process.env.BTCPAY_URL ?? hostInfo.url ?? "").replace(/\/$/, "");
 const email = process.env.BTCPAY_EMAIL ?? hostInfo.email;
 const password = process.env.BTCPAY_PASSWORD ?? hostInfo.password;
-const shop = process.env.NEAR_SHOP;
-const usdc = process.env.NEAR_USDC;
+const shops = [...new Set((process.env.NEAR_SHOP ?? "").split(",").map((account) => account.trim()).filter(Boolean))];
+const shop = shops[0];
+// The account of the first invoice rests for a quarter of an hour after its payment, so the USDC invoice needs another.
+const usdc = shops.length > 1 ? process.env.NEAR_USDC : undefined;
+if (process.env.NEAR_USDC && !usdc) console.log("NEAR_SHOP names one account, and it rests after the first payment; recording the NEAR invoice only");
 const nearAmount = process.env.DEMO_NEAR_AMOUNT ?? "0.25";
 const usdcAmount = process.env.DEMO_USDC_AMOUNT ?? "1";
 if (!base || !email || !password || !shop || !process.env.NEAR_PAYER_ID || !process.env.NEAR_PAYER_KEY) {
@@ -84,8 +89,8 @@ function pay(args) {
 
 log("creating the store");
 const store = await api("POST", "/api/v1/stores", { name: "NEAR demo store" });
-await api("PUT", `/api/v1/stores/${store.id}/payment-methods/NEAR-NEAR`, { enabled: true, config: { addresses: [shop] } });
-if (usdc) await api("PUT", `/api/v1/stores/${store.id}/payment-methods/USDC-NEAR`, { enabled: true, config: { addresses: [shop] } });
+await api("PUT", `/api/v1/stores/${store.id}/payment-methods/NEAR-NEAR`, { enabled: true, config: { addresses: shops } });
+if (usdc) await api("PUT", `/api/v1/stores/${store.id}/payment-methods/USDC-NEAR`, { enabled: true, config: { addresses: shops } });
 
 const steps = [
   { pmi: "NEAR-NEAR", currency: "NEAR", amount: nearAmount, payArgs: ["--amount", nearAmount] },

@@ -170,6 +170,10 @@ public class HostTests
 
         var host = BuildHost();
         await host.StartWithTasksAsync().WaitAsync(TimeSpan.FromMinutes(3));
+        // An address rests for a quarter of an hour after its invoice's last payment. This run has two addresses per
+        // chain and takes many invoices through them, so the rest is switched off here and checked on its own, on IoTeX.
+        var allocator = host.Services.GetRequiredService<AddressAllocator>();
+        allocator.RestAfterPayment = TimeSpan.Zero;
         string invoiceId;
         string neoxInvoiceId;
         string usdtInvoiceId;
@@ -258,6 +262,7 @@ public class HostTests
             var neoRpc = host.Services.GetRequiredService<ChainRpcProvider<NeoPlugin>>();
             var bnbRpc = host.Services.GetRequiredService<ChainRpcProvider<BNBChainPlugin>>();
             var nearRpc = host.Services.GetRequiredService<ChainRpcProvider<NEARPlugin>>();
+            var states = host.Services.GetRequiredService<ChainStateStore>();
             foreach (var chainId in new[] { "NEO", "NEOX" })
                 await Eventually(async () =>
                 {
@@ -478,13 +483,50 @@ public class HostTests
             Assert.StartsWith(arcTx, arcPayment.Id);
             arcInvoiceId = arcInvoice.Id;
 
-            // Avalanche: Circle's USDC, a token with 6 decimals, final two blocks later.
+            // A transfer that was on the chain before an invoice took its address is not that invoice's payment,
+            // whatever the clocks say. Each address of the pool receives one here, so the next invoice takes an
+            // address that has one, and the chain's clock runs ten minutes ahead of the server's, which puts the
+            // transfers' time after the invoice's: told by the two clocks they would pay it. Arc's client reads the
+            // newest blocks of each turn again in the turns that follow, so the recorder is handed these transfers
+            // once more after the address has changed hands, and must turn them away by their block.
+            arc.ClockOffset = TimeSpan.FromMinutes(10);
+            foreach (var free in ArcPool)
+                arc.AddLogs(out _, EvmPayer, EntryPoint, BigInteger.Zero, (ArcChains.UsdcTransferLog, EvmPayer, free, BigInteger.Parse("7000000000000000000")));
+            arc.ClockOffset = TimeSpan.Zero;
+            var earlier = arc.Tip;
+            arc.AddBlocks(2);
+            // The server has seen their blocks before the invoice asks for an address.
+            await Eventually(async () => (await states.Get("Chains.ARC.Listener"))?.LastBlockIndex >= earlier, "the Arc listener did not pass the transfers nobody was waiting for");
+            var arcLater = await CreateInvoice(api, store.Id, "USDC-ARC", "USDC", 7m);
+            var arcLaterPrompt = Assert.Single(await api.GetInvoicePaymentMethods(arcLater.Id));
+            Assert.Contains(arcLaterPrompt.Destination, ArcPool);
+            // The listener reads on with the address watched: the turn that takes it past these new blocks has read the earlier ones again.
+            arc.AddBlocks(3);
+            var readOn = arc.Tip - 1;
+            await Eventually(async () => (await states.Get("Chains.ARC.Listener"))?.LastBlockIndex >= readOn, "the Arc listener did not read on");
+            Assert.Equal(InvoiceStatus.New, (await api.GetInvoice(arcLater.Id)).Status);
+            Assert.Empty(Assert.Single(await api.GetInvoicePaymentMethods(arcLater.Id)).Payments);
+            // Its own payment, in a block made after it took the address, settles it.
+            arc.AddLogs(out var arcLaterTx, EvmPayer, EntryPoint, BigInteger.Zero,
+                (ArcChains.UsdcTransferLog, EvmPayer, arcLaterPrompt.Destination, BigInteger.Parse("7000000000000000000")));
+            arc.AddBlocks(2);
+            await Eventually(async () => (await api.GetInvoice(arcLater.Id)).Status == InvoiceStatus.Settled, "the later Arc invoice did not settle");
+            var arcLaterPayment = Assert.Single((await api.GetInvoicePaymentMethods(arcLater.Id)).Single().Payments);
+            Assert.Equal(7m, arcLaterPayment.Value);
+            Assert.StartsWith(arcLaterTx, arcLaterPayment.Id);
+
+            // Avalanche: Circle's USDC, a token with 6 decimals, final two blocks later. The server's clock runs three
+            // minutes ahead of the chain's here: the payment's block carries a time three minutes before the invoice's.
+            // It is the invoice's payment all the same: it is in a block made after the invoice took its address,
+            // and the two clocks have five minutes of allowance.
             var avalancheInvoice = await CreateInvoice(api, store.Id, "USDC-AVAXC", "USDC", 10m);
             var avalanchePrompt = Assert.Single(await api.GetInvoicePaymentMethods(avalancheInvoice.Id));
             Assert.Contains(avalanchePrompt.Destination, AvalanchePool);
             Assert.Equal($"ethereum:{AvalancheChains.FujiUsdc}@43113/transfer?address={avalanchePrompt.Destination}&uint256=10000000", avalanchePrompt.PaymentLink);
+            avalanche.ClockOffset = TimeSpan.FromMinutes(-3);
             avalanche.AddTokenTransfer(out var avalancheTx, AvalancheChains.FujiUsdc, EvmPayer, avalanchePrompt.Destination, 10_000_000);
             avalanche.AddBlocks(2);
+            avalanche.ClockOffset = TimeSpan.Zero;
             await Eventually(async () => (await api.GetInvoice(avalancheInvoice.Id)).Status == InvoiceStatus.Settled, "the Avalanche invoice did not settle");
             var avalanchePayment = Assert.Single((await api.GetInvoicePaymentMethods(avalancheInvoice.Id)).Single().Payments);
             Assert.Equal(10m, avalanchePayment.Value);
@@ -510,6 +552,16 @@ public class HostTests
             var iotexPrompt = Assert.Single(await api.GetInvoicePaymentMethods(iotexInvoice.Id));
             Assert.Contains(iotexPrompt.Destination, IoTeXPool);
             Assert.Equal($"ethereum:{iotexPrompt.Destination}@4690?value=250000000000000000000", iotexPrompt.PaymentLink);
+            // A transfer in a block the server has not seen before, made ten minutes before the invoice by the
+            // block's time: what a node hands over that had stopped following its chain and catches up. Its block
+            // is new to the server, so the block alone does not tell it from the payment; its time does.
+            iotex.ClockOffset = TimeSpan.FromMinutes(-10);
+            var catchingUp = iotex.AddBlock(out _, EvmPayer, iotexPrompt.Destination, BigInteger.Parse("250000000000000000000"));
+            iotex.ClockOffset = TimeSpan.Zero;
+            iotex.AddBlocks(2);
+            await Eventually(async () => (await states.Get("Chains.IOTEX.Listener"))?.LastBlockIndex >= catchingUp, "the IoTeX listener did not read the older transfer's block");
+            Assert.Equal(InvoiceStatus.New, (await api.GetInvoice(iotexInvoice.Id)).Status);
+            Assert.Empty(Assert.Single(await api.GetInvoicePaymentMethods(iotexInvoice.Id)).Payments);
             iotex.AddBlock(out var iotexTx, EvmPayer, iotexPrompt.Destination, BigInteger.Parse("250000000000000000000"));
             Assert.Equal(InvoiceStatus.New, (await api.GetInvoice(iotexInvoice.Id)).Status);   // not final yet
             iotex.AddBlocks(2);
@@ -517,6 +569,20 @@ public class HostTests
             var iotexPayment = Assert.Single((await api.GetInvoicePaymentMethods(iotexInvoice.Id)).Single().Payments);
             Assert.Equal(250m, iotexPayment.Value);
             Assert.StartsWith(iotexTx!, iotexPayment.Id);
+
+            // An address rests after its invoice's last payment: until then no other invoice takes it, so a second
+            // transfer the same customer sends by mistake cannot become somebody else's payment. With the rest on,
+            // the next invoice gets the pool's other address, and a third finds none: one rests, one is held.
+            allocator.RestAfterPayment = TimeSpan.FromHours(1);
+            var iotexNext = await CreateInvoice(api, store.Id, "IOTX-IOTEX", "IOTX", 250m);
+            var iotexNextPrompt = Assert.Single(await api.GetInvoicePaymentMethods(iotexNext.Id));
+            Assert.Contains(iotexNextPrompt.Destination, IoTeXPool);
+            Assert.NotEqual(iotexPrompt.Destination, iotexNextPrompt.Destination);
+            await Assert.ThrowsAsync<GreenfieldAPIException>(() => CreateInvoice(api, store.Id, "IOTX-IOTEX", "IOTX", 250m));
+            // Without the rest the paid address is free at once, as in the remainder of this run.
+            allocator.RestAfterPayment = TimeSpan.Zero;
+            var iotexThird = await CreateInvoice(api, store.Id, "IOTX-IOTEX", "IOTX", 250m);
+            Assert.Equal(iotexPrompt.Destination, Assert.Single(await api.GetInvoicePaymentMethods(iotexThird.Id)).Destination);
 
             // Solana: two open invoices share the store's one address; each carries its own Solana Pay reference.
             var solInvoice = await CreateInvoice(api, store.Id, "SOL-SOLANA", "SOL", 1.5m);
@@ -664,10 +730,76 @@ public class HostTests
             // A failed transaction and a transfer to an address nobody reserved change nothing.
             neo.AddBlock(out _, Payer, secondPrompt.Destination, 150_000_000, halt: false);
             neox.AddBlock(out _, EvmPayer, "0x1111111111111111111111111111111111111111", BigInteger.Parse("1500000000000000000"));
-            var states = host.Services.GetRequiredService<ChainStateStore>();
             await Eventually(async () => (await states.Get("Chains.NEO.Listener"))?.LastBlockIndex >= neo.Tip, "the Neo N3 listener did not reach the tip");
             await Eventually(async () => (await states.Get("Chains.NEOX.Listener"))?.LastBlockIndex >= neox.Tip, "the Neo X listener did not reach the tip");
             Assert.Equal(InvoiceStatus.New, (await api.GetInvoice(second.Id)).Status);
+
+            // A node of another network is not read. The Neo N3 node now answers as mainnet where this server expects
+            // the testnet, and a transfer to the open invoice's address is on it: the listener keeps its place and
+            // records nothing. When the node answers for the right network again, the listener goes on from where it
+            // stopped and finds the payment.
+            neoRpc.VerifyNetworkEvery = TimeSpan.Zero;
+            neo.NetworkMagic = 860833102;
+            await Eventually(async () =>
+            {
+                await neoRpc.UpdateSummary("NEO", CancellationToken.None);
+                return !neoRpc.IsAvailable("NEO") && neoRpc.Summaries["NEO"].Error?.Contains("860833102") is true;
+            }, "the Neo N3 node of another network was not noticed");
+            // A turn that began before the node changed is over within these seconds; the next one asks the node first.
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            var keptAt = (await states.Get("Chains.NEO.Listener"))!.LastBlockIndex;
+            neo.AddBlock(out var refusedTx, Payer, secondPrompt.Destination, 150_000_000);
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            Assert.Equal(InvoiceStatus.New, (await api.GetInvoice(second.Id)).Status);
+            Assert.Equal(keptAt, (await states.Get("Chains.NEO.Listener"))!.LastBlockIndex);
+            Assert.True(keptAt < neo.Tip, "the transfer's block must still be ahead of the checkpoint");
+            neo.NetworkMagic = 894710606;
+            await Eventually(async () => (await api.GetInvoice(second.Id)).Status == InvoiceStatus.Settled, "the payment was not found once the node answered for the right network again");
+            Assert.StartsWith(refusedTx!, Assert.Single((await api.GetInvoicePaymentMethods(second.Id)).Single().Payments).Id);
+            neoRpc.VerifyNetworkEvery = TimeSpan.FromMinutes(1);
+            await Eventually(async () =>
+            {
+                await neoRpc.UpdateSummary("NEO", CancellationToken.None);
+                return neoRpc.IsAvailable("NEO");
+            }, "Neo N3 did not become available again");
+
+            // A checkpoint that stands far past a node's newest block. While that block is an old one, the node counts
+            // as behind its chain: the listener waits for it and leaves the checkpoint alone, because a node that is
+            // catching up gets there by itself, and following it down would mean reading its whole way up again.
+            // The pages say what stands where, and no invoice is offered.
+            neox.ClockOffset = TimeSpan.FromHours(-1);
+            neox.AddBlock();
+            neox.ClockOffset = TimeSpan.Zero;
+            await Eventually(async () => (await states.Get("Chains.NEOX.Listener"))?.LastBlockIndex >= neox.Tip, "the Neo X listener did not reach the new block");
+            var wrongCheckpoint = neox.Tip + 1_000_000;
+            await states.Save("Chains.NEOX.Listener", new ListenerState { LastBlockIndex = wrongCheckpoint, UpdatedAt = DateTimeOffset.UtcNow });
+            await Eventually(async () =>
+            {
+                await neoRpc.UpdateSummary("NEOX", CancellationToken.None);
+                return !neoRpc.IsAvailable("NEOX") && neoRpc.Summaries["NEOX"].Error?.Contains("past the node's newest block") is true;
+            }, "a checkpoint past the chain was not shown as a node problem");
+            // The listener takes a turn within a second of the change, and its next one a quarter of a minute later.
+            await Task.Delay(TimeSpan.FromSeconds(4));
+            Assert.Equal(wrongCheckpoint, (await states.Get("Chains.NEOX.Listener"))!.LastBlockIndex);
+            // The health check is asked once more, so that what the invoice below meets is of this moment and not of a refresh that was under way when the checkpoint changed.
+            await neoRpc.UpdateSummary("NEOX", CancellationToken.None);
+            await Assert.ThrowsAsync<GreenfieldAPIException>(() => CreateInvoice(api, store.Id, "GAS-NEOX", "GAS", 0.5m));
+
+            // A node whose newest block was made now is up to date, so the checkpoint is the one that is wrong: it
+            // was written for another chain. The listener would wait for this chain to grow that high; it starts
+            // again at the newest block, and the next payment is found as before.
+            neox.AddBlock();
+            await Eventually(async () => (await states.Get("Chains.NEOX.Listener"))!.LastBlockIndex <= neox.Tip, "the Neo X listener stayed at a checkpoint past the chain");
+            await Eventually(async () =>
+            {
+                await neoRpc.UpdateSummary("NEOX", CancellationToken.None);
+                return neoRpc.IsAvailable("NEOX");
+            }, "Neo X did not become available again");
+            var restartedInvoice = await CreateInvoice(api, store.Id, "GAS-NEOX", "GAS", 0.5m);
+            var restartedPrompt = Assert.Single(await api.GetInvoicePaymentMethods(restartedInvoice.Id));
+            neox.AddBlock(out var restartedTx, EvmPayer, restartedPrompt.Destination, BigInteger.Parse("500000000000000000"));
+            await Eventually(async () => (await api.GetInvoice(restartedInvoice.Id)).Status == InvoiceStatus.Settled, "the Neo X invoice after the checkpoint was corrected did not settle");
+            Assert.StartsWith(restartedTx!, Assert.Single((await api.GetInvoicePaymentMethods(restartedInvoice.Id)).Single().Payments).Id);
 
             // Rows of invoices that can no longer be paid are swept by the end of the payment window stored with each claim.
             // No row of this run is old enough to be swept, so read the stored value here the way the sweep does: every
@@ -679,6 +811,15 @@ public class HostTests
                     """SELECT count(*) FROM "Settings" WHERE starts_with("Id", 'Chains.') AND ("Value"->>'MonitoringExpiration')::timestamptz > now()""", probe);
                 var open = (long)(await windows.ExecuteScalarAsync())!;
                 Assert.True(open >= 20, $"only {open} claims carry the end of their payment window");
+                // Every address an invoice reserved in this run is marked with the newest block that was there
+                // when it was taken, which is what tells its payment from an older transfer.
+                await using var marks = new NpgsqlCommand(
+                    """SELECT count(*), count("Value"->>'AfterBlock') FROM "Settings" WHERE "Id" LIKE 'Chains.%.Address.%'""", probe);
+                await using var counted = await marks.ExecuteReaderAsync();
+                Assert.True(await counted.ReadAsync());
+                var (reserved, marked) = (counted.GetInt64(0), counted.GetInt64(1));
+                Assert.True(reserved >= 12, $"only {reserved} reserved addresses were found");
+                Assert.Equal(reserved, marked);
             }
 
             // The pages as an administrator sees them in a browser, signed in through the login form like the demo

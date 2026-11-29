@@ -13,19 +13,36 @@ public class EvmChainClient(ChainProfile chain, ILogger<EvmChainClient> logger) 
     const string SymbolSelector = "0x95d89b41";
     const string DecimalsSelector = "0x313ce567";
 
-    protected JsonRpcClient Rpc { get; } = new(chain.RpcUrls, logger);
+    protected JsonRpcClient Rpc { get; } = new(chain.RpcUrls, logger, NetworkCheck(chain));
 
     public ChainProfile Chain { get; } = chain;
 
-    public async Task VerifyNetworkAsync(CancellationToken ct)
+    /// <summary>
+    /// Asks the node in use which chain it is on, now. Every node of the client is asked the same before anything
+    /// else is asked of it, and again once a minute while it is in use (the check given to <see cref="JsonRpcClient"/>),
+    /// so a call that moves on from a node that fails never reaches a node of another chain.
+    /// </summary>
+    public Task VerifyNetworkAsync(CancellationToken ct) => Rpc.CheckNowAsync(ct);
+
+    /// <summary>The check each node has to pass: its chain id is this chain's. An address is the same on every EVM chain.</summary>
+    static Func<JsonRpcClient, int, CancellationToken, Task<string?>> NetworkCheck(ChainProfile chain) => async (node, endpoint, ct) =>
     {
-        var chainId = EvmHex.ToInt64((await Rpc.CallAsync("eth_chainId", [], ct)).GetString());
-        if (chainId != Chain.ChainId)
-            throw new InvalidOperationException($"The RPC node is on chain {chainId}, but Watcher:Network is '{Chain.Network}' (chain {Chain.ChainId}).");
-    }
+        var chainId = EvmHex.ToInt64((await node.CallEndpointAsync(endpoint, "eth_chainId", [], ct)).GetString());
+        return chainId == chain.ChainId ? null : $"The RPC node is on chain {chainId}, but this server expects {chain.DisplayName} {chain.Network} (chain {chain.ChainId}).";
+    };
 
     public async Task<uint> GetTipAsync(CancellationToken ct) =>
         (uint)EvmHex.ToInt64((await Rpc.CallAsync("eth_blockNumber", [], ct)).GetString());
+
+    public async Task<long?> GetBlockTimeAsync(uint index, CancellationToken ct)
+    {
+        var block = await Rpc.CallAsync("eth_getBlockByNumber", [EvmHex.Quantity(index), false], ct);
+        if (block.ValueKind != JsonValueKind.Object)
+            throw new InvalidOperationException($"Block {index} is not available from the node yet.");
+        return EvmHex.ToInt64(block.GetProperty("timestamp").GetString()) * 1000;
+    }
+
+    public bool UseAnotherNode() => Rpc.PreferNext();
 
     public virtual async Task<ScannedBlock> ScanBlockAsync(uint index, IReadOnlySet<string> watchedKeys, IReadOnlySet<string> tokenHashes, CancellationToken ct)
     {
