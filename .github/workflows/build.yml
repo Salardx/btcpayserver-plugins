@@ -19,6 +19,7 @@ on:
           - flare
           - bnb
           - iotex
+          - neo
         default: near
   schedule:
     # Mondays 05:23 UTC: the latest-btcpay job below, against BTCPay Server's newest release.
@@ -165,6 +166,9 @@ jobs:
   #   solana                       Solana devnet, paid by the Solana Pay reference implementation: SOLANA_DEMO_PAYER_KEY, SOLANA_DEMO_SHOP
   #   arc, avalanche, flare, bnb,  Arc testnet, Avalanche Fuji, Flare Coston2, BNB Smart Chain testnet, IoTeX testnet:
   #   iotex                        EVM_DEMO_PAYER_KEY, EVM_DEMO_SHOP
+  #   neo                          Neo N3 testnet (a GAS invoice, then one in whole NEO) and the Neo X testnet (GAS):
+  #                                NEO_DEMO_PAYER_KEY, NEO_DEMO_SHOP (two Neo N3 addresses), and for Neo X
+  #                                EVM_DEMO_PAYER_KEY, EVM_DEMO_SHOP
   # Each records an invoice in the chain's coin and, when the payer holds the test token, a second one in that token
   # (IoTeX has no test token: its recording is the IOTX invoice alone). The second invoice needs a second receiving
   # address, because an address rests for a quarter of an hour after a payment: the shop secret (NEAR_DEMO_SHOP,
@@ -229,7 +233,9 @@ jobs:
           EVM_PAYER_KEY: ${{ secrets.EVM_DEMO_PAYER_KEY }}
           SOLANA_SHOP: ${{ secrets.SOLANA_DEMO_SHOP }}
           SOLANA_PAYER_KEY: ${{ secrets.SOLANA_DEMO_PAYER_KEY }}
-        run: node ${{ inputs.demo == 'near' && 'record.mjs' || inputs.demo == 'solana' && 'record-solana.mjs' || 'record-evm.mjs' }}
+          NEO_SHOP: ${{ secrets.NEO_DEMO_SHOP }}
+          NEO_PAYER_KEY: ${{ secrets.NEO_DEMO_PAYER_KEY }}
+        run: node ${{ inputs.demo == 'near' && 'record.mjs' || inputs.demo == 'solana' && 'record-solana.mjs' || inputs.demo == 'neo' && 'record-neo.mjs' || 'record-evm.mjs' }}
       - name: Convert the video
         if: always()
         working-directory: demo

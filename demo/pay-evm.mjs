@@ -6,7 +6,7 @@
 //
 // The payer comes from the environment: EVM_PAYER_KEY (0x and 64 hex digits, a testnet key). Never commit it.
 // Optional: EVM_CHAIN_ID (97, the BNB Smart Chain testnet; 5042002 Arc testnet, 43113 Avalanche Fuji, 114 Flare Coston2,
-// 4690 IoTeX testnet)
+// 4690 IoTeX testnet, 12227332 Neo X testnet)
 // and EVM_RPC (a JSON-RPC URL of that chain; the testnets named here have a default).
 // The node must report the same chain id, and the well-known mainnets are refused: this script is for demos.
 // Prints one JSON line, { hash, height, receiver, amount, token, status }, for the test or the recorder that called it.
@@ -19,6 +19,7 @@ const DEFAULT_RPC = {
   4690: "https://babel-api.testnet.iotex.io",
   43113: "https://api.avax-test.network/ext/bc/C/rpc",
   5042002: "https://rpc.testnet.arc.io",
+  12227332: "https://neoxt4seed1.ngd.network",
 };
 const MAINNETS = [1n, 10n, 14n, 19n, 56n, 137n, 204n, 4689n, 5042n, 8453n, 42161n, 43114n, 47763n];
 

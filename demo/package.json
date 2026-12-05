@@ -8,7 +8,8 @@
   "scripts": {
     "pay": "node pay.mjs",
     "record": "node record.mjs",
-    "smoke": "node smoke-solana-paypage.mjs"
+    "smoke": "node smoke-solana-paypage.mjs",
+    "smoke-neo": "node smoke-neo.mjs"
   },
   "dependencies": {
     "@noble/curves": "2.2.0",

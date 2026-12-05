@@ -65,3 +65,17 @@ EVM_PRESET=arc EVM_SHOP=0x...,0x... EVM_PAYER_KEY=0x... node record-evm.mjs
 The recorder pays what the checkout asks for, so on Flare the amount in FLR is the oracle's conversion of the invoice's dollars. `summary.json` carries the explorer links, the rate, and the seconds from the mined transaction to the paid checkout. Test coins: https://faucet.circle.com (USDC and EURC on Arc, USDC on Fuji), https://faucet.flare.network (FLR and FXRP on Coston2), a Fuji faucet for AVAX, a BNB testnet faucet for BNB, https://faucet.iotex.io for IOTX on the IoTeX testnet.
 
 In GitHub Actions the `demo` job records any of these when it is started with the input `demo` set to `solana`, `arc`, `avalanche`, `flare`, `bnb` or `iotex`.
+
+## The Neo plugin on the Neo N3 and Neo X testnets
+
+`record-neo.mjs` records up to three invoices in one store: GAS on Neo N3, then whole NEO on Neo N3, then GAS on Neo X. On Neo N3 the wallet is `pay-neo.mjs`: it builds a NEP-17 `transfer` followed by `ASSERT`, the way Neo's own wallet code does, has the node price it (`invokescript` for the system fee, `calculatenetworkfee` for the network fee), signs it with `neo-n3.mjs` and sends it. It asks the node for its network first and refuses anything but the Neo N3 testnet. `neo-n3.mjs` uses Node's own crypto and nothing else; `npm run smoke-neo` checks it against keys and addresses from neo-go's own tests, without a network. The Neo X invoice is paid by `pay-evm.mjs` on the Neo X testnet (chain 12227332).
+
+```sh
+# 1. as above
+DEMO_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres" dotnet run --project demo/DemoHost
+
+# 2. pay on the testnets and record it
+NEO_SHOP=N...,N... NEO_PAYER_KEY=<WIF> EVM_SHOP=0x... EVM_PAYER_KEY=0x... node record-neo.mjs
+```
+
+The GAS and NEO invoices on Neo N3 draw on the same addresses, and the address of the first rests for a quarter of an hour after its payment, so `NEO_SHOP` names two. Without `EVM_SHOP` and `EVM_PAYER_KEY` the recording leaves Neo X out. Test coins come from NGD's faucet, https://neoxwish.ngd.network: 1 NEO and 1 GAS on Neo N3, or 0.2 GAS on Neo X, per address every 24 hours, which pays for one recording (0.1 GAS and 1 NEO on Neo N3, 0.05 GAS on Neo X, and fees of a few hundredths of a GAS). In GitHub Actions the input is `neo`, with the secrets `NEO_DEMO_PAYER_KEY` and `NEO_DEMO_SHOP`, and `EVM_DEMO_PAYER_KEY` and `EVM_DEMO_SHOP` for Neo X.
