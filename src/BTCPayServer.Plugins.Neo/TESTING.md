@@ -35,7 +35,7 @@ Worth a try: add one of your addresses with one character changed. Its checksum 
 3. Neo N3 makes a block about every three seconds, and a block is final as soon as it exists. The invoice is settled right away, with no confirmations to wait for.
 4. On the invoice's page, **Neo payments** lists the payment: the payment method, the receiving address, the transaction with a link to Dora, the block and the amount.
 
-If BTCPay Server refuses the invoice, its error ("Error retrieving a matching payment method or rate." and a line per payment method) says why. If the invoice is created but its checkout offers no GAS, the invoice's **Events** say why. Either way, see [When something is not right](README.md#when-something-is-not-right). On a server in the United States, Binance, the default price source for GAS, does not answer: under the store's **Settings → Rates**, switch on **Advanced rate rule scripting** and put a source that answers your server in place of `binance` in the GAS lines.
+If BTCPay Server refuses the invoice, its error ("Error retrieving a matching payment method or rate." and a line per payment method) says why. If the invoice is created but its checkout offers no GAS, the invoice's **Events** say why. Either way, see [When something is not right](README.md#when-something-is-not-right). On a server in the United States, Binance, the default price source for GAS, does not answer: under the store's **Settings → Rates**, switch on **Advanced rate rule scripting** and put a source that answers your server in place of `binance` in the GAS and NEO lines.
 
 ## More to try
 
