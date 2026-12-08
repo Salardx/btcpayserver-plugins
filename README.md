@@ -39,9 +39,9 @@ cd btcpayserver-plugins
 ./pack.sh BTCPayServer.Plugins.NEAR        # or .Neo, .BNBChain, .Solana, .Arc, .Avalanche, .Flare, .IoTeX
 ```
 
-Upload the `.btcpay` file from `artifacts/packed/<plugin>/` under *Plugins → Installed Plugins → Upload Plugin* (the Plugins menu is at the top right, for server administrators), restart, then in the store open *Wallets → NEAR* (or *Neo*, *BNB Chain*, *Solana*, *Arc*, *Avalanche*, *Flare*, *IoTeX*), add addresses and enable the payment method. Requires BTCPay Server 2.4.7 or later. The CI workflow builds the same packages on every push and keeps them as artifacts; the Neo and BNB Chain packages are also on the [BTCPay plugin builder](https://plugin-builder.btcpayserver.org/public/plugins/neo-payments) as pre-releases.
+Upload the `.btcpay` file from `artifacts/packed/<plugin>/` under *Plugins → Installed Plugins → Upload Plugin* (the Plugins menu is at the top right, for server administrators), restart, then in the store open *Wallets → NEAR* (or *Neo*, *BNB Chain*, *Solana*, *Arc*, *Avalanche*, *Flare*, *IoTeX*), add addresses and enable the payment method. Requires BTCPay Server 2.4.7 or later. The CI workflow builds the same packages on every push and keeps them as artifacts; the Neo package is also released on the [BTCPay plugin builder](https://plugin-builder.btcpayserver.org/public/plugins/neo-payments), and the BNB Chain package is there as a [pre-release](https://plugin-builder.btcpayserver.org/public/plugins/bnb-chain-payments).
 
-The Neo plugin has a [setup guide for merchants](src/BTCPayServer.Plugins.Neo/README.md): from the package to the first paid invoice, with what to watch and what can go wrong.
+The Neo plugin has a [setup guide for merchants](src/BTCPayServer.Plugins.Neo/README.md): from the package to the first paid invoice, with what to watch and what can go wrong. A [fifteen-minute test](src/BTCPayServer.Plugins.Neo/TESTING.md) is for anyone trying it before a review.
 
 ## Configuration
 

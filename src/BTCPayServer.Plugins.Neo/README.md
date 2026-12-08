@@ -4,7 +4,7 @@ Accept GAS, NEO, bNEO and NEP-17 tokens on Neo N3, and GAS and ERC-20 tokens on 
 
 This page is for the merchant or administrator who sets the plugin up. How it works inside is in the [repository README](../../README.md).
 
-**Status: pre-release 0.2.1.** It needs BTCPay Server 2.4.7 or later. On every change, CI takes invoices from creation to settlement inside a real BTCPay Server against test nodes. The plugin has not yet carried a merchant's traffic, so start with small amounts.
+**Status: 0.2.1, released on the BTCPay plugin builder and not yet listed in BTCPay Server's plugin directory.** It needs BTCPay Server 2.4.7 or later. On every change, CI takes invoices from creation to settlement inside a real BTCPay Server against test nodes. The plugin has not yet carried a merchant's traffic, so start with small amounts. To try it in about fifteen minutes, for example before reviewing it, see [Testing the Neo plugin](TESTING.md).
 
 ## What you need
 
@@ -28,7 +28,7 @@ BTCPay Server's own network setting picks the networks. A mainnet server uses Ne
 
 Until the plugin is listed in BTCPay Server's plugin directory, install it from its package:
 
-1. Open the plugin's page on the BTCPay plugin builder, https://plugin-builder.btcpayserver.org/public/plugins/neo-payments, and press **Download**. The page warns that the version is a pre-release; continue. You get the file `BTCPayServer.Plugins.Neo.btcpay`.
+1. Open the plugin's page on the BTCPay plugin builder, https://plugin-builder.btcpayserver.org/public/plugins/neo-payments, and press **Download**. You get the file `BTCPayServer.Plugins.Neo.btcpay`.
 2. In BTCPay Server open the **Plugins** menu at the top right and choose **Installed Plugins**. Press **Upload Plugin**, choose the file and press **Upload**.
 3. Restart BTCPay Server. The page says that a restart is needed and offers **Restart now**.
 
@@ -107,7 +107,7 @@ BTCPay Server prices each invoice with the store's rate rules. The plugin brings
 - **Any other currency** (euro, lira, yen): through bitcoin, which every store already prices in its own currency.
 - **bNEO:** priced as NEO, one for one.
 
-You can replace these under the store's **Settings → Rates**, as for any other currency. A store with **Advanced rate rule scripting** switched on there does not get these defaults: its script must price GAS and NEO. A script started after the plugin was installed begins as a copy of the defaults and has them. Binance does not answer servers in the United States; a store hosted there names another source in its rate rules.
+You can replace these under the store's **Settings → Rates**, as for any other currency. A store with **Advanced rate rule scripting** switched on there does not get these defaults: its script must price GAS and NEO. A script started after the plugin was installed begins as a copy of the defaults and has them. Binance does not answer servers in the United States; a store hosted there switches on **Advanced rate rule scripting** and puts another source in place of `binance` in the GAS and NEO lines. Choosing another source without scripting leaves these lines as they are, because they name their sources.
 
 ## More tokens
 
@@ -185,7 +185,7 @@ By default the plugin reads two public nodes per chain. It moves to the other wh
 | "The chain is not being scanned yet." | No store had an address until now, or the node answers but the plugin is far behind it: it is catching up after an outage, or a Neo N3 node of your own lacks ApplicationLogs. | Wait a minute. If it stays, look in the server log for "scan interrupted" and check the node. |
 | "Node problem: The listener stands at block …, past the node's newest block, …" | The plugin's place in the chain is ahead of the node. Either the node is behind its chain and still catching up, or the place was saved by version 0.2.0 or earlier while a node of another network was set, or before the chain itself was started anew, as a test network can be. New invoices leave Neo out meanwhile. | A node that is catching up clears it by itself, and with the built-in nodes the plugin asks the other one meanwhile. When the node is up to date, the plugin sees that its place is the wrong one, starts again at the newest block and says so in the server log; settle by hand the invoices paid before that. It tells an up-to-date node by the time of its newest block, so the server's clock must be right to within five minutes. |
 | The customer paid, but the invoice is not settled. | Open the transaction in the explorer. Was it sent to the address on the invoice, in a currency the invoice offers, and before BTCPay Server stopped watching? On Neo X, did a contract send it? | Check first that the transaction is not listed on another invoice. If it is not, and the money is at your address, mark the invoice as settled in BTCPay Server yourself. |
-| An invoice finds no price for GAS or NEO. | The price source does not answer your server, or the store uses a rate script of its own. | Name a source, or price GAS and NEO, under the store's **Settings → Rates**. |
+| An invoice finds no price for GAS or NEO. | The price source does not answer your server, or the store uses a rate script of its own. | Under the store's **Settings → Rates**, switch on **Advanced rate rule scripting** and put a source that answers your server in place of `binance` in the GAS and NEO lines. A script of your own must price GAS and NEO. |
 
 ## Remove the plugin
 
