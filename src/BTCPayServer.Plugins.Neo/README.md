@@ -193,4 +193,4 @@ Open **Plugins → Installed Plugins**, press **Uninstall** under "Neo Payment W
 
 ## For developers
 
-These are ordinary BTCPay Server payment methods: the Greenfield API creates and reads their invoices by the ids in the table at the top. Source, tests and CI are in the [repository](../../README.md). The code is MIT licensed.
+These are ordinary BTCPay Server payment methods: the Greenfield API creates and reads their invoices by the ids in the table at the top. The [integrator samples](../../samples/README.md) walk through it in C#, JavaScript and PHP: create an invoice in GAS or NEO, learn by webhook that it is paid, and read the payment back with its transaction. Source, tests and CI are in the [repository](../../README.md). The code is MIT licensed.

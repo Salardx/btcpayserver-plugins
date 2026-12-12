@@ -4,3 +4,6 @@ artifacts/
 TestResults/
 .vs/
 *.user
+# DemoHost's admin login and log, written where it is started
+demo-host.json
+demo-host.log

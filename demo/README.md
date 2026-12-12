@@ -79,3 +79,17 @@ NEO_SHOP=N...,N... NEO_PAYER_KEY=<WIF> EVM_SHOP=0x... EVM_PAYER_KEY=0x... node r
 ```
 
 The GAS and NEO invoices on Neo N3 draw on the same addresses, and the address of the first rests for a quarter of an hour after its payment, so `NEO_SHOP` names two. Without `EVM_SHOP` and `EVM_PAYER_KEY` the recording leaves Neo X out. Test coins come from NGD's faucet, https://neoxwish.ngd.network: 1 NEO and 1 GAS on Neo N3, or 0.2 GAS on Neo X, per address every 24 hours, which pays for one recording (0.1 GAS and 1 NEO on Neo N3, 0.05 GAS on Neo X, and fees of a few hundredths of a GAS). In GitHub Actions the input is `neo`, with the secrets `NEO_DEMO_PAYER_KEY` and `NEO_DEMO_SHOP`, and `EVM_DEMO_PAYER_KEY` and `EVM_DEMO_SHOP` for Neo X.
+
+## A fake Neo N3 chain, for trying an integration
+
+With `DEMO_FAKE_NEO=1`, DemoHost reads Neo N3 from a fake chain inside the same process instead of the public testnet: the host test's fake node, with a block every three seconds. A transfer of GAS or NEO is one POST to the control address on port `DEMO_PORT + 1` (14143 by default), which `demo-host.json` names as `fakeNeo`. No coins and no faucet: it is for trying an integration against BTCPay Server's API, and the [integrator samples](../samples/README.md) run against it in CI.
+
+```sh
+DEMO_FAKE_NEO=1 DEMO_POSTGRES="Host=127.0.0.1;Port=5432;Username=postgres" dotnet run --project demo/DemoHost
+
+# in another shell, after creating an invoice: pay it
+curl -X POST http://127.0.0.1:14143/neo/transfer -d '{"to":"<the invoice address>","amount":"1.5","asset":"GAS"}'
+# {"txid":"0x...","block":123}
+```
+
+Nobody signs on the fake chain, so any valid Neo N3 address can be a store's address there. Neo X and the other chains still come from their testnets.

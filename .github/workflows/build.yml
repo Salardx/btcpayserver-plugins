@@ -119,6 +119,69 @@ jobs:
           name: ${{ matrix.plugin }}
           path: artifacts/packed/${{ matrix.plugin }}/*
 
+  # The integrator samples (samples/README.md) against BTCPay Server with the Neo plugin, on the host test's fake Neo N3
+  # chain (DemoHost with DEMO_FAKE_NEO=1). The C#, JavaScript and PHP samples each create a GAS and a NEO invoice through
+  # the Greenfield API, wait for it while the harness pays it on the fake chain, read the payment back and receive the
+  # signed webhook; samples/ci/run.mjs checks every step.
+  samples:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: demo
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
+    env:
+      DOTNET_NOLOGO: 1
+      DOTNET_CLI_TELEMETRY_OPTOUT: 1
+      DEMO_POSTGRES: Host=127.0.0.1;Port=5432;Username=postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Build the host and the C# sample
+        run: |
+          dotnet build demo/DemoHost -m:1 -p:StaticWebAssetsEnabled=false
+          dotnet build samples/csharp
+      - name: Check the samples' format and syntax
+        run: |
+          dotnet format samples/csharp --verify-no-changes --no-restore
+          node --check samples/javascript/neo-payments.mjs
+          node --check samples/ci/run.mjs
+          php --version
+          php -r 'exit(extension_loaded("curl") ? 0 : 1);'
+          for f in samples/php/*.php; do php -l "$f"; done
+      - name: Start BTCPay Server with a fake Neo N3 chain
+        env:
+          DEMO_FAKE_NEO: "1"
+        run: |
+          nohup dotnet run --project demo/DemoHost --no-build > demo-host.log 2>&1 &
+          for i in $(seq 1 60); do
+            if [ -f demo-host.json ]; then echo "up after $i tries"; break; fi
+            sleep 5
+          done
+          if [ ! -f demo-host.json ]; then echo "BTCPay Server did not start"; tail -50 demo-host.log; exit 1; fi
+      - name: Run the samples
+        run: node samples/ci/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: samples-host-log
+          path: demo-host.log
+
   # Every week (and on demand): the same build and tests against BTCPay Server's latest release instead of the pinned
   # submodule, so an upstream change that breaks a plugin shows up here before a merchant notices.
   latest-btcpay:

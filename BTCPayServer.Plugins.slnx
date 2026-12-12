@@ -30,6 +30,9 @@
   <Folder Name="/demo/">
     <Project Path="demo/DemoHost/DemoHost.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/csharp/NeoPayments.csproj" />
+  </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/BTCPayServer.Plugins.Tests/BTCPayServer.Plugins.Tests.csproj" />
   </Folder>
