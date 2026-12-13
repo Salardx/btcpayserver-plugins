@@ -37,6 +37,15 @@
     <!-- CVE-2026-118747 (GHSA-vmv3-wvjp-wqpj): BTCPay Server 2.4.7 brings System.Formats.Cbor 9.0.0 through Fido2 4.3.1;
          the BTCPay Server run here uses the patched build. Remove once the submodule carries the fix. -->
     <PackageReference Include="System.Formats.Cbor" Version="9.0.24" />
+
+    <!-- CVE-2026-136581 (GHSA-47j5-f64q-w7xc), CVE-2026-133289 (GHSA-fq9x-gv3c-8fxr) and CVE-2026-133292 (GHSA-ffhp-5cmr-mj35):
+         BTCPay Server 2.4.7 brings Microsoft.AspNetCore.Identity.EntityFrameworkCore, Microsoft.Extensions.Identity.Core and
+         Microsoft.AspNetCore.Mvc.NewtonsoftJson 10.0.14; BTCPay Server 2.5.0 brings the patched 10.0.16. Not pinned: the
+         patched builds raise Entity Framework Core and more to 10.0.16, and the BTCPay Server run here keeps these packages
+         as 2.4.7 ships them. Remove once the submodule carries the fix. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-47j5-f64q-w7xc" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-fq9x-gv3c-8fxr" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-ffhp-5cmr-mj35" />
   </ItemGroup>
 
 </Project>

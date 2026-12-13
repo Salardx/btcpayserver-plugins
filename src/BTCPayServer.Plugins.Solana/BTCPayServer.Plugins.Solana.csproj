@@ -51,6 +51,16 @@
          Pinned to the patched build; the host supplies the assembly at runtime, so none of it goes into the plugin package.
          Remove once the BTCPay Server submodule carries the fix. -->
     <PackageReference Include="System.Formats.Cbor" Version="9.0.24" ExcludeAssets="runtime" PrivateAssets="all" />
+
+    <!-- CVE-2026-136581 (GHSA-47j5-f64q-w7xc), CVE-2026-133289 (GHSA-fq9x-gv3c-8fxr) and CVE-2026-133292 (GHSA-ffhp-5cmr-mj35):
+         BTCPay Server 2.4.7 brings Microsoft.AspNetCore.Identity.EntityFrameworkCore, Microsoft.Extensions.Identity.Core and
+         Microsoft.AspNetCore.Mvc.NewtonsoftJson 10.0.14, which only the host loads, never the plugin; BTCPay Server 2.5.0 brings
+         the patched 10.0.16. Not pinned like System.Formats.Cbor above: the patched builds raise Entity Framework Core to 10.0.16,
+         so the plugin would be compiled against a newer version than a 2.4.7 host runs.
+         Remove once the BTCPay Server submodule carries the fix. -->
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-47j5-f64q-w7xc" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-fq9x-gv3c-8fxr" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-ffhp-5cmr-mj35" />
   </ItemGroup>
 
 </Project>
